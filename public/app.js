@@ -3,7 +3,8 @@ import {imageActivity, livePlayTime} from './activity.mjs';
 import {totalImageHistory} from './history.mjs';
 import {detailsFraction} from './layout.mjs';
 import {createScoreHighlights} from './score-highlights.mjs';
-import {teamScores, migrateScoreConfig} from './scores.mjs';
+import {teamScores, migrateScoreConfig, numericScore} from './scores.mjs';
+import {imagePlaySeconds, imageReportSpans} from './images.mjs';
 import {createObservations} from './observations.mjs';
 import {applyPreset} from './presets.mjs';
 import {readWav, createScoreGainTracker, createSoundPlayer} from './sounds.mjs';
@@ -18,6 +19,7 @@ config=migrateScoreConfig(config);
 try{localStorage.setItem('cypat-config',JSON.stringify(config))}catch{}
 config.refreshSeconds ||= 60;
 config.localTimes ??= false;
+config.showImageScores ??= true;
 const soundStore=createSoundStore();
 const scoreGains=createScoreGainTracker();
 const soundPlayer=createSoundPlayer(updateSoundButton);
@@ -55,6 +57,7 @@ function scheduleRefresh(){
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!fetchInFlight){if(Date.now()>=nextFetchTarget)load();else scheduleRefresh()}});
 let activeTeams=null,activeFetchedAt=0,detailView=null,vulnTotals={};
+let imageScores=new Map();
 const detailCache=new Map();
 let data=[],sort='Pos',direction=1,selected=null,request=0,lastFetch=0;
 function el(tag,text,cls){const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n}
@@ -98,7 +101,65 @@ function formulas(text){return text.split('\n').filter(x=>x.trim()).map(line=>{c
 function seconds(t){return String(t||'').split(':').reduce((a,b)=>a*60+Number(b),0)}
 function time(s){if(!Number.isFinite(s))return '—';if(config.format==='minutes')return (s/60).toFixed(2);if(config.format==='hours')return(s/3600).toFixed(2);let h=Math.floor(s/3600),m=Math.floor(s%3600/60),v=Math.floor(s%60);return [h,m,...(config.format==='HH:MM:SS'?[v]:[])].map(n=>String(n).padStart(2,'0')).join(':')}
 function rows(){const teams=config.teams.split('\n').filter(x=>x.trim()).map(x=>{let [id,...alias]=x.split(',');return [id.trim(),alias.join(',').trim()]});const ranked=teams.map(([id])=>id).filter(id=>data.some(r=>String(r.team_number)===id)).sort((a,b)=>data.findIndex(r=>String(r.team_number)===a)-data.findIndex(r=>String(r.team_number)===b));return teams.map(([id,alias],i)=>{let d=data.find(r=>String(r.team_number)===id);const s=d?livePlayTime(seconds(d.play_time),id,lastFetch,activeTeams,activeFetchedAt):NaN;let r={Pos:d?ranked.indexOf(id)+1:null,Overall:d?data.indexOf(d)+1:null,TeamID:id,TeamName:alias||d?.team_name||id,...teamScores(d),TimeSeconds:s,TimeMinutes:s/60,TimeHours:s/3600,Images:d?.images,VulnsFound:d?vulnTotals[id]?.found??NaN:NaN,VulnsRemaining:d?vulnTotals[id]?.remaining??NaN:NaN,ImageActivity:imageActivity(id,activeTeams,activeFetchedAt),Location:d?.location,Division:d?.division,Tier:d?.tier,Warnings:d?.code||'—',missing:!d};r.Active=activityLabel(r.ImageActivity);for(const [name,f]of formulas(config.formulas)){try{r[name]=evaluate(f,r)}catch{r[name]=NaN}}return r})}
-function render(){ $('title').textContent=config.name;$('head').replaceChildren();const hr=el('tr');for(const key of config.columns){const th=el('th',null,key==='TeamName'?'name':'');th.setAttribute('aria-sort',sort===key?(direction<0?'descending':'ascending'):'none');const b=el('button',fields[key]||key);if(sort===key){const im=el('img');im.src='assets/chevron.svg';im.alt=direction<0?'Descending':'Ascending';if(direction>0)im.style.transform='rotate(180deg)';b.append(im)}b.onclick=()=>{direction=sort===key?-direction:1;sort=key;render()};th.append(b);hr.append(th)}$('head').append(hr);$('rows').replaceChildren();let rs=rows().sort((a,b)=>{let x=a[sort],y=b[sort];if(x==null||Number.isNaN(x))return 1;if(y==null||Number.isNaN(y))return -1;return direction*(typeof x==='number'?x-y:String(x).localeCompare(String(y)))});for(const r of rs){let tr=el('tr',null,selected===r.TeamID?'selected':'');tr.dataset.teamId=r.TeamID;tr.tabIndex=0;tr.setAttribute('aria-label','Details for '+r.TeamName);for(const k of config.columns){let v=r[k];if(k==='TimeSeconds')v=time(v);else if(typeof v==='number')v=Number.isFinite(v)?(Number.isInteger(v)?v:v.toFixed(2)):'—';const cell=el('td',v??'—',k==='TeamName'?'name':'');cell.dataset.field=k;if(k==='Score'||k==='CCSScore'){const highlight=(k==='Score'?totalScoreHighlights:scoreHighlights).get(r.TeamID);if(highlight){cell.classList.add('score-change');cell.style.setProperty('--score-change-color',highlight.color);cell.style.animationDelay=`-${highlight.elapsed}ms`}}tr.append(cell)}tr.onclick=()=>toggleDetails(r);tr.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();toggleDetails(r)}};$('rows').append(tr)}if(!rs.length)$('status').textContent='Configure the team IDs you want to follow.'}
+function render(){
+ $('title').textContent=config.name;
+ const rs=rows();
+ const columns=config.columns.map(key=>({key,label:fields[key]||key,value:row=>row[key]}));
+ if(config.showImageScores){
+  const scoresByTeam=new Map(rs.filter(row=>!row.missing).map(row=>[
+   row.TeamID,new Map((imageScores.get(row.TeamID)??[])
+    .filter(image=>typeof image?.image==='string'&&image.image.trim())
+    .map(image=>[image.image,numericScore(image.ccs_score)]))
+  ]));
+  const names=[...new Set([...scoresByTeam.values()].flatMap(scores=>[...scores.keys()]))]
+   .sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
+  const ccsIndex=config.columns.indexOf('CCSScore'),scoreIndex=config.columns.indexOf('Score');
+  const index=ccsIndex>=0?ccsIndex+1:scoreIndex>=0?scoreIndex+1:columns.length;
+  columns.splice(index,0,...names.map(name=>({key:'image:'+name,label:name,value:row=>scoresByTeam.get(row.TeamID)?.get(name)})));
+ }
+ const sortColumn=columns.find(column=>column.key===sort);
+ if(!sortColumn&&sort.startsWith('image:')){sort='Pos';direction=1}
+ const sortValue=sortColumn?.value??(row=>row[sort]);
+ rs.sort((a,b)=>{
+  const x=sortValue(a),y=sortValue(b);
+  const missingX=x==null||Number.isNaN(x),missingY=y==null||Number.isNaN(y);
+  if(missingX||missingY)return Number(missingX)-Number(missingY);
+  return direction*(typeof x==='number'?x-y:String(x).localeCompare(String(y)));
+ });
+ const hr=el('tr');
+ for(const {key,label}of columns){
+  const th=el('th',null,key==='TeamName'?'name':'');
+  th.scope='col';
+  th.setAttribute('aria-sort',sort===key?(direction<0?'descending':'ascending'):'none');
+  const b=el('button',label);
+  if(sort===key){
+   const im=el('img');im.src='assets/chevron.svg';im.alt=direction<0?'Descending':'Ascending';
+   if(direction>0)im.style.transform='rotate(180deg)';b.append(im);
+  }
+  b.onclick=()=>{direction=sort===key?-direction:1;sort=key;render()};
+  th.append(b);hr.append(th);
+ }
+ $('head').replaceChildren(hr);$('rows').replaceChildren();
+ for(const r of rs){
+  const tr=el('tr',null,selected===r.TeamID?'selected':'');
+  tr.dataset.teamId=r.TeamID;tr.tabIndex=0;tr.setAttribute('aria-label','Details for '+r.TeamName);
+  for(const {key,value}of columns){
+   let v=value(r);
+   if(key==='TimeSeconds')v=time(v);
+   else if(typeof v==='number')v=Number.isFinite(v)?(Number.isInteger(v)?v:v.toFixed(2)):'—';
+   const cell=el('td',v??'—',key==='TeamName'?'name':'');cell.dataset.field=key;
+   if(key==='Score'||key==='CCSScore'){
+    const highlight=(key==='Score'?totalScoreHighlights:scoreHighlights).get(r.TeamID);
+    if(highlight){cell.classList.add('score-change');cell.style.setProperty('--score-change-color',highlight.color);cell.style.animationDelay=`-${highlight.elapsed}ms`}
+   }
+   tr.append(cell);
+  }
+  tr.onclick=()=>toggleDetails(r);
+  tr.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();toggleDetails(r)}};
+  $('rows').append(tr);
+ }
+ if(!rs.length)$('status').textContent='Configure the team IDs you want to follow.';
+}
 async function load(){
  if(fetchInFlight)return;
  clearTimeout(refreshTimer);fetchInFlight=true;
@@ -106,16 +167,28 @@ async function load(){
  $('updated').textContent='Updating…';
  try{
   const query=new URLSearchParams({fresh:'1',interval:config.refreshSeconds});
-  if(config.columns.some(key=>key==='VulnsFound'||key==='VulnsRemaining')||/\b(?:VulnsFound|VulnsRemaining)\b/.test(config.formulas)){
-   query.set('vulns','1');
-   for(const line of config.teams.split('\n')){const id=line.split(',')[0].trim();if(id && (imageActivity(id,activeTeams,activeFetchedAt)!==false || !vulnTotals[id]))query.append('team',id)}
+  const includeImages=config.showImageScores;
+  const includeVulns=config.columns.some(key=>key==='VulnsFound'||key==='VulnsRemaining')||/\b(?:VulnsFound|VulnsRemaining)\b/.test(config.formulas);
+  if(includeImages)query.set('images','1');
+  if(includeVulns)query.set('vulns','1');
+  const teamIDs=new Set(config.teams.split('\n').map(line=>line.split(',')[0].trim()).filter(Boolean));
+  if(includeImages||includeVulns){
+   for(const id of teamIDs){
+    const active=imageActivity(id,activeTeams,activeFetchedAt)!==false;
+    if(active||(includeImages&&!imageScores.get(id)?.length)||(includeVulns&&!Object.hasOwn(vulnTotals,id)))query.append('team',id);
+   }
   }
   const r=await fetch('/api/scores?'+query,{cache:'no-store'});
   const j=await r.json();if(!r.ok)throw Error(j.error);
   scoreHighlights.observe(j.data);
   totalScoreHighlights.observe(j.data.map(team=>({team_number:team.team_number,ccs_score:team.total})));
+  const reportedTeams=new Set(j.data.map(team=>String(team.team_number)));
+  imageScores=new Map([...imageScores].filter(([id])=>teamIDs.has(id)&&reportedTeams.has(id)));
+  for(const [id,images]of Object.entries(j.imageScores??{})){
+   if(Array.isArray(images))imageScores.set(id,images);
+  }
   data=j.data;vulnTotals={...vulnTotals,...j.vulnTotals};lastFetch=j.fetchedAt*1000;activeTeams=observations.effectiveActivity(data,j.activeTeams,j.fetchedAt);activeFetchedAt=(j.activeFetchedAt||0)*1000;
-  observations.record(data,activeTeams,j.fetchedAt,config.teams.split('\n').map(line=>line.split(',')[0].trim()).filter(Boolean));
+  observations.record(data,activeTeams,j.fetchedAt,[...teamIDs]);
   if(scoreGains.observe(data,config.soundAlert?.teamId))soundPlayer.play(savedSound?.buffer);
   $('status').textContent=data.length?'':'The public scoreboard returned no teams.';
   render();if(selected){const row=rows().find(r=>r.TeamID===selected);if(row)details(row,true)}
@@ -234,7 +307,9 @@ function toggleDetails(r){if(selected===r.TeamID){hideGraphTooltip();selected=nu
 function setStat(view,key,label,value){
  let entry=view.stats.get(key);
  if(!entry){const term=el('dt',label),description=el('dd');view.list.append(term,description);entry=description;view.stats.set(key,entry)}
- const text=String(value??'—');if(entry.textContent!==text)entry.textContent=text;
+ const text=value==null||Number.isNaN(value)?'—':String(value);
+ if(entry.previousElementSibling.textContent!==label)entry.previousElementSibling.textContent=label;
+ if(entry.textContent!==text)entry.textContent=text;
  return entry;
 }
 function openDetailView(id){
@@ -243,7 +318,7 @@ function openDetailView(id){
  const body=el('div'),imageContainer=el('div'),sumContainer=el('div'),totalContainer=el('div');body.hidden=true;
  body.append(imageContainer,sumContainer,totalContainer,el('p','Public total history keeps each image’s last reported score when it stops reporting, and includes images from their first report onward. Polling history is saved in this browser for up to seven days (3,000 points per followed team). Clearing browser data removes it.','muted'));
  $('graphs').append(zone,notice,body);
- const list=el('dl'),images=el('div');
+ const list=el('dl'),images=el('div',null,'image-stats');
  $('stats').append(el('h3','Team statistics'),list,el('p','Activity follows the public Active Teams list (reports within the last 5 minutes). Three refreshes without play time changing mark a team inactive. The clock between refreshes is estimated.','muted'),images);
  return {id,zone,notice,body,list,stats:new Map(),images,imageNodes:new Map(),imageChart:chart(imageContainer,'Per-image score · public history'),sumChart:chart(sumContainer,'Total score · public image history',{crosshair:true}),totalChart:chart(totalContainer,'Total score · observed while polling',{crosshair:true})};
 }
@@ -264,6 +339,8 @@ async function details(r,refresh=false){
  if(view.zone.textContent!==zoneNote)view.zone.textContent=zoneNote;
  setStat(view,'zone','Time zone',zone);
  const token=++request;
+ const tableImages=imageScores.get(r.TeamID);
+ if(tableImages?.length&&!view.imageNodes.size)renderImageStats(view,tableImages,new Map());
  try{
   const cached=detailCache.get(r.TeamID);let j=cached?.data;
   if(!refresh||r.ImageActivity!==false||!j||cached.activity!==false){
@@ -273,28 +350,52 @@ async function details(r,refresh=false){
    detailCache.set(r.TeamID,{data:j,activity:r.ImageActivity});
   }
   if(token!==request)return;
-  view.notice.textContent='';view.notice.hidden=true;view.body.hidden=false;
-  const reference=lastFetch||Date.now(),c=j.chart,history=c.rows||[],names=(c.cols||[]).slice(1).map(c=>c.label);
+  view.notice.textContent=j.chart?'':'Public image history is unavailable.';
+  view.notice.hidden=Boolean(j.chart);view.body.hidden=false;
+  const reference=lastFetch||Date.now(),c=j.chart;
+  renderImageStats(view,j.images.data,imageReportSpans(c,reference));
+  const history=c?.rows??[],names=(c?.cols??[]).slice(1).map(column=>column.label);
   const labels=history.map(row=>formatPublicTime(row.c[0].v,config.localTimes,reference));
   const publicKeys=history.map(row=>row.c[0].v);
-  view.imageChart.update(labels,names.map((_,i)=>history.map(row=>{
-   const v=row.c[i+1]?.v;return v==null||v==='null'?null:Number(v);
-  })),names,publicKeys);
-  view.sumChart.update(labels,[totalImageHistory(c)],['Image score total'],publicKeys);
+  if(c){
+   view.imageChart.update(labels,names.map((_,i)=>history.map(row=>{
+    const v=row.c[i+1]?.v;return v==null||v==='null'?null:Number(v);
+   })),names,publicKeys);
+   view.sumChart.update(labels,[totalImageHistory(c)],['Image score total'],publicKeys);
+  }
   const observedTotal=observations.get(r.TeamID);
   view.totalChart.update(observedTotal.map(v=>formatTimestamp(v[0]*1000,config.localTimes,true)),[observedTotal.map(v=>v[1])],['CCS total'],observedTotal.map(v=>v[0]));
   const publicTimes=history.map(row=>publicTimestamp(row.c[0].v,reference)).filter(v=>v!==null);
-  setStat(view,'publicSample','Latest public sample',publicTimes.length?formatTimestamp(Math.max(...publicTimes),config.localTimes):'—');
+  if(c)setStat(view,'publicSample','Latest public sample',publicTimes.length?formatTimestamp(Math.max(...publicTimes),config.localTimes):'—');
   setStat(view,'observation','Latest observation',observedTotal.length?formatTimestamp(observedTotal.at(-1)[0]*1000,config.localTimes,true):'—');
-  const retained=new Set();
-  for(const image of j.images.data||[]){
-   retained.add(image.image);let item=view.imageNodes.get(image.image);
-   if(!item){const root=el('div'),text=el('p');root.append(el('h3',image.image),text);view.images.append(root);item={root,text};view.imageNodes.set(image.image,item)}
-   const text=`Score: ${image.ccs_score??'—'} · Found: ${image.found??'—'} · Remaining: ${image.remaining??'—'} · Penalties: ${image.penalties??'—'}`;
-   if(item.text.textContent!==text)item.text.textContent=text;
-  }
-  for(const [name,item]of view.imageNodes)if(!retained.has(name)){item.root.remove();view.imageNodes.delete(name)}
  }catch(e){if(token===request){view.notice.textContent=e.message;view.notice.hidden=false}}
+}
+function renderImageStats(view,images,reportSpans){
+ const retained=new Set();
+ for(const image of images){
+  const name=image?.image;
+  if(typeof name!=='string'||!name.trim())continue;
+  retained.add(name);
+  let item=view.imageNodes.get(name);
+  if(!item){
+   const root=el('section'),list=el('dl');
+   root.append(el('h3',name),list);view.images.append(root);
+   item={root,list,stats:new Map()};view.imageNodes.set(name,item);
+  }
+  const playTime=imagePlaySeconds(image);
+  const timeLabel=config.format==='minutes'?'Time on image (min)':config.format==='hours'?'Time on image (h)':'Time on image';
+  setStat(item,'score','CCS score',numericScore(image.ccs_score));
+  setStat(item,'time',timeLabel,time(playTime));
+  const spanLabel=config.format==='minutes'?'Reporting span (min)':config.format==='hours'?'Reporting span (h)':'Reporting span';
+  const span=reportSpans.get(name);
+  const spanEntry=setStat(item,'span',spanLabel,time(span));
+  spanEntry.title='Elapsed time from the first to the last public score report for this image.';
+  spanEntry.hidden=spanEntry.previousElementSibling.hidden=Number.isFinite(playTime)||span===undefined;
+  for(const [key,label]of [['found','Found'],['remaining','Remaining'],['penalties','Penalties']]){
+   setStat(item,key,label,numericScore(image[key]));
+  }
+ }
+ for(const [name,item]of view.imageNodes)if(!retained.has(name)){item.root.remove();view.imageNodes.delete(name)}
 }
 function activityLabel(value){return value===null?'Unknown':value?'Active':'Inactive'}
 function tickClocks(){
@@ -353,6 +454,7 @@ $('configure').onclick=()=>{
  $('localtimezone').textContent=displayTimeZone(true);$('formulas').value=config.formulas;$('configerror').textContent='';
  draftSound=savedSound;soundRead++;soundLoading=false;$('sounderror').textContent='';$('soundfile').value='';
  updateSoundTeams();$('soundteam').value=config.soundAlert?.teamId||'';updateSoundDraft();
+ $('showimages').checked=config.showImageScores;
  $('columns').replaceChildren();
  for(const [k,v]of Object.entries(fields)){let l=el('label'),c=el('input');c.type='checkbox';c.value=k;c.checked=config.columns.includes(k);l.append(c,document.createTextNode(' '+v));$('columns').append(l)}
  $('settings').showModal();
@@ -370,14 +472,14 @@ $('form').onsubmit=async e=>{
   let vals={Score:1,CCSScore:1,NetAcadPT:1,NetAcadQuiz:1,TimeMinutes:1,TimeHours:1,TimeSeconds:1,Images:1,VulnsFound:1,VulnsRemaining:1,Overall:1};
   for(const [k,v]of fs){if(Object.hasOwn(vals,k))throw Error('Duplicate field: '+k);vals[k]=evaluate(v,vals)}
   const columns=[...$('columns').querySelectorAll('input:checked')].map(x=>x.value).concat(fs.map(x=>x[0]));
-  if(!columns.length)throw Error('Select at least one column');
+  if(!columns.length)throw Error('Select at least one team column');
   const interval=Number($('refreshinterval').value);
   if(!Number.isInteger(interval)||interval<15||interval>3600)throw Error('Refresh interval must be 15–3600 seconds');
   if(soundLoading)throw Error('Wait for the sound to finish loading.');
   const teamId=$('soundteam').value;
   if(teamId&&!teamIDs.includes(teamId))throw Error('Choose a sound team from your followed teams.');
   if(teamId&&!draftSound)throw Error('Upload a WAV sound for the selected team.');
-  const next={scoreVersion:1,localTimes:$('localtimes').checked,refreshSeconds:interval,name:$('boardname').value,teams:$('teams').value,format:$('timeformat').value,formulas:$('formulas').value,columns};
+  const next={scoreVersion:1,showImageScores:$('showimages').checked,localTimes:$('localtimes').checked,refreshSeconds:interval,name:$('boardname').value,teams:$('teams').value,format:$('timeformat').value,formulas:$('formulas').value,columns};
   // Resume during the click, before waiting for persistent sound storage.
   if(teamId)soundPlayer.enable().catch(updateSoundButton);
   soundSaving=true;

@@ -1,5 +1,5 @@
-function numericScore(value) {
-  if (value == null || String(value).trim() === '') return NaN;
+export function numericScore(value) {
+  if ((typeof value !== 'number' && typeof value !== 'string') || String(value).trim() === '') return NaN;
   const score = Number(value);
   return Number.isFinite(score) ? score : NaN;
 }

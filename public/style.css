@@ -22,3 +22,6 @@ header #enablesound{margin-left:auto}header #enablesound:not([hidden])+#configur
 /* Hold score changes for five seconds, then fade to white over one second. */
 td[data-field="Score"].score-change{animation:score-change 6s linear}
 @keyframes score-change{0%,83.333333%{color:var(--score-change-color)}100%{color:#fff}}
+
+.image-stats>section{border-top:1px solid #313336;padding-top:16px;margin-top:16px}
+.image-stats dl{gap:8px 16px;margin-bottom:0}

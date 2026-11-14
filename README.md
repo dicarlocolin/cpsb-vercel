@@ -16,7 +16,7 @@ Use Node.js 22. Run `npm ci`, then `npm start`, and open http://localhost:8000. 
 
 You can also deploy the current branch using `npx vercel` for a preview and `npx vercel --prod` for production. These commands require a Vercel account and may prompt to link a project.
 
-Vercel serves HTML/CSS/JavaScript directly from `public`. `/api/scores` and `/api/team` run as Node.js functions and fetch only fixed CyberPatriot upstream endpoints. The proxy avoids browser cross-origin restrictions. API responses are not cached by the CDN; instance-local caches reduce repeat upstream reads, and scheduled fresh requests bypass them. Optional vulnerability totals support at most 50 followed teams per request and use four concurrent upstream requests. Requests have upstream and overall deadlines.
+Vercel serves HTML/CSS/JavaScript directly from `public`. `/api/scores` and `/api/team` run as Node.js functions and fetch only fixed CyberPatriot upstream endpoints. The proxy avoids browser cross-origin restrictions. API responses are not cached by the CDN; instance-local caches reduce repeat upstream reads, and scheduled fresh requests bypass them. Optional image scores and vulnerability totals share up to four concurrent upstream requests for at most 50 followed teams. Requests have upstream and overall deadlines.
 
 ## Settings, history, and activity
 
@@ -25,6 +25,8 @@ On score updates, the Score and CCS Score columns independently turn blue (`#578
 Configure team IDs, aliases, columns, formulas, time zones, refresh interval (15–3600 seconds), and panel height in the interface. Settings persist in browser storage. The table initially sorts by Pos in ascending order.
 
 Score displays the public overall total, including CCS, Cisco Quiz, Cisco PT, and any published adjustment. CCS Score displays the CCS component. Configure → Visible columns also offers Cisco PT and Cisco Quiz individually. Calculated columns can use `Score`, `CCSScore`, `NetAcadPT`, and `NetAcadQuiz`. Existing saved Score formulas migrate to `CCSScore` to preserve their results; existing visible Score columns gain the new overall Score alongside CCS Score. The default PPM formula continues to use CCS Score. Team details show all four scores; history graphs and sound alerts continue to track CCS scores. Unavailable scores display an em dash.
+
+The scoreboard adds a sortable CCS score column for each image reported by a followed team. Configure → Visible columns → Individual image scores controls those columns. Open a team to see each image’s score, vulnerabilities found and remaining, penalties, and reported play time in the configured time format. When the public feed omits image play time, the details can show the elapsed span between the first and last public score reports for that image.
 
 Configure → Score sound lets you upload a `.wav` file (no application size cap; available browser storage and memory apply), choose one followed team, and test the recording. Confirm saves the sound and team in this browser with the rest of the configuration. Selecting Off pauses alerts while keeping the uploaded recording; Remove sound clears it on Confirm. Cancel discards sound edits. Recordings are stored in IndexedDB separately from the settings, so larger files do not fill localStorage. Previously saved recordings continue working and migrate on Confirm. Recordings stay on the device and are not uploaded to a server or shared with other visitors.
 

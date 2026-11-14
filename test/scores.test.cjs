@@ -54,19 +54,19 @@ class Element {
   setAttribute(key, value) { this.attributes[key] = value; }
 }
 
-async function harness() {
-  const {teamScores} = await scoresModule;
+async function harness(imageScores = new Map()) {
+  const {teamScores, numericScore} = await scoresModule;
   const source = fs.readFileSync(path.join(__dirname, '../public/app.js'), 'utf8');
   const fields = source.match(/ fields=(\{.*\});/)[1];
   const initialSort = source.match(/let data=\[\],sort='([^']+)',direction=(-?\d+)/);
   const elements = Object.fromEntries(['head', 'rows', 'status', 'title'].map(id => [id, new Element(id)]));
   const config = {
-    name: 'Scores', teams: '19-a\n19-b\nmissing', format: 'HH:MM:SS',
+    showImageScores: imageScores.size > 0, name: 'Scores', teams: '19-a\n19-b\nmissing', format: 'HH:MM:SS',
     columns: ['TeamID', 'Score', 'CCSScore', 'NetAcadPT', 'NetAcadQuiz', 'PPM'],
     formulas: 'PPM = CCSScore / TimeMinutes\nNetAcad = NetAcadPT + NetAcadQuiz\nTotalRate = Score / TimeMinutes'
   };
   const context = {
-    config, teamScores,
+    config, teamScores, numericScore, imageScores,
     data: [
       {team_number: '19-a', ccs_score: '200', score_1: '10', score_2: '20', total: '230', play_time: '01:00:00'},
       {team_number: '19-b', ccs_score: '190', score_1: '25', score_2: '30', total: '245', play_time: '01:00:00'}
@@ -79,7 +79,7 @@ async function harness() {
   const api = vm.runInNewContext(`const fields=${fields};\n` +
     source.slice(source.indexOf('function evaluate('), source.indexOf('async function load(')) +
     ';({rows,render,formulas})', context);
-  return {api, elements};
+  return {api, elements, config};
 }
 
 test('scoreboard rows expose each score to formulas and reserve the new column names', async () => {
@@ -112,4 +112,26 @@ test('table defaults to ascending position, displays Cisco headers, and sorts nu
   assert.deepEqual(elements.rows.children.map(row => row.dataset.teamId), ['19-a', '19-b', 'missing']);
   elements.head.children[0].children[4].children[0].onclick();
   assert.deepEqual(elements.rows.children.map(row => row.dataset.teamId), ['19-a', '19-b', 'missing']);
+});
+
+
+test('individual CCS columns match image names across teams, sort numerically and can be hidden', async () => {
+  const {api, elements, config} = await harness(new Map([
+    ['19-a', [{image: 'Windows', ccs_score: '10'}, {image: 'Ubuntu', ccs_score: 0}]],
+    ['19-b', [{image: 'Windows', ccs_score: '2'}]],
+    ['unfollowed', [{image: 'Debian', ccs_score: 90}]]
+  ]));
+  api.render();
+  const headings = () => elements.head.children[0].children.map(th => th.children[0]);
+  const ids = () => elements.rows.children.map(row => row.dataset.teamId);
+  assert.deepEqual(headings().map(button => button.textContent).slice(2, 5), ['CCS Score', 'Ubuntu', 'Windows']);
+  assert.equal(elements.rows.children[0].children[3].textContent, 0);
+  assert.equal(elements.rows.children[1].children[3].textContent, '—');
+  headings()[4].onclick();
+  assert.deepEqual(ids(), ['19-b', '19-a', 'missing']);
+  headings()[4].onclick();
+  assert.deepEqual(ids(), ['19-a', '19-b', 'missing']);
+  config.showImageScores = false;
+  api.render();
+  assert.deepEqual(headings().map(button => button.textContent).slice(2, 5), ['CCS Score', 'Cisco PT', 'Cisco Quiz']);
 });
