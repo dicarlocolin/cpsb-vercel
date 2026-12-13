@@ -88,7 +88,7 @@ test('old origin waits for readiness, redirects, and only confirmed imports get 
   global.location=new URL(target);
   global.localStorage=storage();
   assert.equal(await migrate(),true);
-  assert.equal(location.href,NEW+'/');
+  assert.equal(location.href,NEW+'/?preset=lasa');
   assert.equal(localStorage.getItem(key),saved[key]);
   assert.equal(nodes.moveMessage.textContent,'You can now access it from dicar.lol on any device. Your data has been migrated automatically.');
   global.location=new URL(target);

@@ -9,7 +9,7 @@ test('search discovery points to the production scoreboard without requiring scr
   assert.ok(page.includes('<link rel="canonical" href="'+root+'">'));
   assert.match(page, /<title>CyberPatriot Leaderboard/i);
   assert.match(page, /<meta name="description" content="[^"]*CyberPatriot/i);
-  assert.match(page, /<summary>[^<]*CyberPatriot leaderboard/i);
+  assert.match(page, /<span>CyberPatriot leaderboard<\/span>/i);
   assert.doesNotMatch(page, /noindex/i);
   assert.ok(read('robots.txt').includes('Sitemap: '+root+'sitemap.xml'));
   assert.ok(read('sitemap.xml').includes('<loc>'+root+'</loc>'));

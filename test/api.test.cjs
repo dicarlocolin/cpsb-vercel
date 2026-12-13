@@ -183,3 +183,18 @@ test('opening an inactive team fills missing history once without starting backg
   await request(path+'&open=1');
   assert.equal(calls,2);
 });
+
+test('optional columns reuse standings without returning or refreshing the whole board',async()=>{
+  let boardCalls=0;
+  const request=fixture(async url=>{
+    if(url.includes('/image/'))return {data:[{image:'Windows',found:7,remaining:2}]};
+    boardCalls++;
+    return {data:[{team_number:'19-3340'}]};
+  },Date.now,{...memoryStore(),local:false});
+  await request('/api/scores');
+  const result=await (await request('/api/scores?extras=1&team=19-3340&images=1&vulns=1')).json();
+  assert.equal(boardCalls,2);
+  assert.equal(result.data,undefined);
+  assert.equal(result.imageScores['19-3340'][0].image,'Windows');
+  assert.equal(result.vulnTotals['19-3340'].found,7);
+});

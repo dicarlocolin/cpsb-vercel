@@ -96,10 +96,10 @@ function sendInTab(packet, target) {
   window.addEventListener('message', event => {
     if (!tab || event.origin !== NEW || event.source !== tab) return;
     if (event.data === 'cpsb-ready') tab.postMessage({type:'cpsb-data',packet}, NEW);
-    if (event.data === 'cpsb-done') {
+    if (event.data === 'cpsb-done' || event.data === 'cpsb-kept') {
       try { localStorage.setItem(DONE,'sent'); } catch {}
       const destination = new URL(target);
-      destination.searchParams.delete('preset');
+      if (event.data === 'cpsb-kept') destination.searchParams.delete('preset');
       location.replace(destination.href);
     }
   });
@@ -165,13 +165,13 @@ export async function migrate() {
     const result = await restore(localStorage,createSoundStore(),packet,() =>
       dialog('This browser already has data on dicar.lol. Which scoreboard would you like to keep here?', 'Use old scoreboard','Keep current'));
 
-    if (result === 'copied' || result === 'kept') protectSavedBoard();
+    if (result === 'kept') protectSavedBoard();
     if (result === 'copied') {
       const confirmation = dialog('You can now access it from dicar.lol on any device. Your data has been migrated automatically.','Got it');
       if (source) await confirmation;
     }
     if (source && !source.closed) {
-      source.postMessage('cpsb-done',OLD);
+      source.postMessage(result === 'kept' ? 'cpsb-kept' : 'cpsb-done',OLD);
       window.close();
     }
     if (result === 'empty' && !localStorage.getItem(DONE)) {

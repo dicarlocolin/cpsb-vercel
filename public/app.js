@@ -48,7 +48,7 @@ async function restoreSound(){
  }
 }
 updateSoundButton();$('configure').disabled=true;restoreSound().finally(()=>{$('configure').disabled=false});
-let refreshTimer, retrying=false, fetchInFlight=false, nextFetchTarget=0;
+let refreshTimer, retrying=false, fetchInFlight=false, nextFetchTarget=0, extrasRequest;
 function scheduleRefresh(){
  clearTimeout(refreshTimer);
  if(!document.hidden&&!fetchInFlight)refreshTimer=setTimeout(load,Math.max(0,nextFetchTarget-Date.now()));
@@ -177,30 +177,50 @@ async function load(manual=false){
   if(includeVulns)query.set('vulns','1');
   const teamIDs=new Set(config.teams.split('\n').map(line=>line.split(',')[0].trim()).filter(Boolean));
   if(includeImages||includeVulns)for(const id of teamIDs)query.append('team',id);
-  async function read(params){
-   const response=await fetch('/api/scores?'+params,{cache:'no-store'});
+  // More than four teams require multiple waves of image requests on the server.
+  // Keep those waves off the critical path for standings and manual refresh.
+  const separate=teamIDs.size>4&&(includeImages||includeVulns);
+  const standings=separate?(manual?'fresh=1':''):query;
+  async function read(params,signal){
+   const response=await fetch('/api/scores?'+params,{cache:'no-store',signal});
    const result=await response.json();
    if(!response.ok)throw Error(result.error);
    return result;
   }
   if(!lastFetch&&!manual&&!retrying){
-   const saved=await read('cached=1&'+query).catch(()=>null);
+   const saved=await read('cached=1&'+standings,AbortSignal.timeout(4000)).catch(()=>null);
    if(saved?.data&&settings===config)show(saved,true);
   }
   if(document.hidden||settings!==config)return;
-  const result=await read(query);
+  const result=await read(standings,AbortSignal.timeout(separate?30000:50000));
   pending=result.pending;
   earliest=Date.now()+(result.nextCheckMs||0);
-  if(settings===config&&result.data)await show(result,false);
+  if(settings===config&&result.data){
+   const detailUpdate=show(result,false);
+   if(separate&&!document.hidden&&result.data.some(row=>teamIDs.has(String(row.team_number)))){
+    query.set('extras','1');
+    const token=extrasRequest=Symbol();
+    read(query,AbortSignal.timeout(30000)).then(extra=>{
+     if(token!==extrasRequest||settings!==config||!extra.imageScores&&!extra.vulnTotals)return;
+     applyExtras(extra);
+     render();
+    }).catch(()=>{}); // Keep the previous optional columns when unavailable.
+   }
+   await detailUpdate;
+  }
+  function applyExtras(j){
+   for(const [id,images]of Object.entries(j.imageScores??{})){
+    if(Array.isArray(images))imageScores.set(id,images);
+   }
+   vulnTotals={...vulnTotals,...j.vulnTotals};
+  }
   function show(j,preview){
    scoreHighlights.observe(j.data);
    totalScoreHighlights.observe(j.data.map(team=>({team_number:team.team_number,ccs_score:team.total})));
    const reportedTeams=new Set(j.data.map(team=>String(team.team_number)));
    imageScores=new Map([...imageScores].filter(([id])=>teamIDs.has(id)&&reportedTeams.has(id)));
-   for(const [id,images]of Object.entries(j.imageScores??{})){
-    if(Array.isArray(images))imageScores.set(id,images);
-   }
-   data=j.data;vulnTotals={...vulnTotals,...j.vulnTotals};lastFetch=j.fetchedAt*1000;activeTeams=j.activeTeams;activeFetchedAt=(j.activeFetchedAt||0)*1000;
+   applyExtras(j);
+   data=j.data;lastFetch=j.fetchedAt*1000;activeTeams=j.activeTeams;activeFetchedAt=(j.activeFetchedAt||0)*1000;
    observations.record(data,activeTeams,j.fetchedAt,[...teamIDs]);
    if(scoreGains.observe(data,config.soundAlert?.teamId))soundPlayer.play(savedSound?.buffer);
    $('status').textContent=preview?'Showing saved scores while checking for updates…':
@@ -218,7 +238,7 @@ async function load(manual=false){
   activeTeams=null;activeFetchedAt=0;render();
  }finally{
   retrying=pending;fetchInFlight=false;button.disabled=false;
-  button.textContent=lastFetch?elapsedLabel():pending?'Updating…':'Connection unavailable';
+  button.textContent=lastFetch?elapsedLabel():pending?'Waiting for scores…':'Connection unavailable';
   nextFetchTarget=settings!==config?0:Math.max(earliest,Date.now()+config.refreshSeconds*1000);
   scheduleRefresh();
  }

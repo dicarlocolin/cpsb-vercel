@@ -54,3 +54,11 @@ test('both LASA shortcut spellings redirect to the preset on the home page', () 
     assert.deepEqual(redirects.find(rule => rule.source === route), {source: route, destination: '/?preset=lasa', permanent: false});
   }
 });
+
+test('LASA still opens when a preview restricts history writes',async()=>{
+  const {applyPreset}=await import('../public/presets.mjs');
+  const config=applyPreset(new URL('https://example.org/?preset=lasa'),null,{
+    replaceState(){throw Error('Blocked history')}
+  });
+  assert.equal(config.teams.split('\n').length,14);
+});

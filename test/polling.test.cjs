@@ -11,7 +11,7 @@ test('show saved rows before the live reply, pause hidden tabs and distinguish m
   const tracker={observe:()=>false};
   let scheduled, finish, delay, now=130000;
   const context={
-    document,window:{addEventListener:listen},URLSearchParams,
+    document,window:{addEventListener:listen},URLSearchParams,AbortSignal,
     Date:{now:()=>now},setTimeout:(fn,ms)=>{scheduled=fn;delay=ms;},clearTimeout:()=>{scheduled=null;},
     $:id=>nodes[id],config:{refreshSeconds:30,teams:'a',columns:[],showImageScores:true},
     lastFetch:0,selected:null,imageScores:new Map(),vulnTotals:{},data:[],
@@ -58,4 +58,44 @@ test('show saved rows before the live reply, pause hidden tabs and distinguish m
   finish();
   await refreshing;
   assert.equal(delay,60000);
+});
+
+test('LASA standings and refresh control are usable before slow image requests finish',async()=>{
+  const {applyPreset}=await import('../public/presets.mjs');
+  const config=applyPreset(new URL('https://example.org/?preset=lasa'),null,{replaceState(){}});
+  config.showImageScores=true;
+  const nodes={updated:{},status:{}}, requests=[], tracker={observe:()=>false};
+  const listener={addEventListener(){}};
+  let complete;
+  const context={
+    document:listener,window:listener,URLSearchParams,AbortSignal,config,
+    setTimeout(){},clearTimeout(){},$:id=>nodes[id],
+    lastFetch:0,selected:null,imageScores:new Map(),vulnTotals:{},data:[],
+    scoreHighlights:tracker,totalScoreHighlights:tracker,scoreGains:tracker,
+    observations:{record(){}},render(){},
+    fetch:async url=>{
+      const params=new URL(url,'https://example.org').searchParams;
+      requests.push(params);
+      const reply=body=>({ok:true,json:async()=>body});
+      if(params.has('cached'))return reply({data:null});
+      if(params.has('extras'))return new Promise(resolve=>{complete=()=>resolve(reply({
+        imageScores:{'19-3340':[{image:'Windows',ccs_score:75}]},
+        vulnTotals:{'19-3340':{found:9}}
+      }))});
+      return reply({data:[{team_number:'19-3340',ccs_score:75}],fetchedAt:Date.now()/1000});
+    }
+  };
+  const load=vm.runInNewContext(source.slice(source.indexOf('let refreshTimer'),source.indexOf('let activeTeams'))+
+    source.slice(source.indexOf('async function load('),source.indexOf('const graphTooltip'))+';load',context);
+  await load();
+  assert.equal(context.data[0].ccs_score,75);
+  assert.equal(nodes.updated.disabled,false);
+  assert.equal(requests[0].has('team'),false);
+  assert.equal(requests[1].has('team'),false);
+  assert.equal(requests[2].getAll('team').length,14);
+  assert.equal(context.imageScores.size,0);
+  complete();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(context.imageScores.get('19-3340')[0].ccs_score,75);
+  assert.equal(context.vulnTotals['19-3340'].found,9);
 });

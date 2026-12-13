@@ -27,6 +27,7 @@ export function applyPreset(url, storage, history) {
   };
   try { storage?.setItem('cypat-config', JSON.stringify(config)); } catch {}
   url.searchParams.delete('preset');
-  history.replaceState(history.state, '', url.pathname + url.search + url.hash);
+  // Embedded previews can restrict history changes even when the preset is valid.
+  try { history.replaceState(history.state, '', url.pathname + url.search + url.hash); } catch {}
   return config;
 }
