@@ -1,52 +1,109 @@
 const escapeText = value => value.replace(/[&<>]/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;'}[c]));
+const sans = 'Inter,sans-serif', mono = "'JetBrains Mono',monospace";
+const heading = "'Zalando Sans Expanded',sans-serif";
+const padding = 16, rowHeight = 34, radius = 8;
 
-export function htmlPage({title, headers, rows}) {
-  const cells = (values, tag) => values.map(v => `<${tag}>${escapeText(v)}</${tag}>`).join('');
+// SVG images have an isolated font environment. Inline the same subsets the
+// browser loaded for the scoreboard, so downloaded files work offline too.
+async function embedFonts({title, headers, rows, nameIndex}) {
+  if (!globalThis.document?.fonts) return '';
+  await document.fonts.ready;
+  const sheet = document.getElementById('fonts')?.sheet;
+  if (!sheet) return '';
+  const samples = new Map([
+    ['Inter',headers.join('') + rows.map(row => row[nameIndex]).join('')],
+    ['JetBrains Mono',rows.map(row => row.filter((_,i) => i!==nameIndex).join('')).join('')],
+    ['Zalando Sans Expanded',title]
+  ]);
+  await Promise.all([...samples].map(([family,text]) => document.fonts.load(`600 13px "${family}"`,text)));
+  const rules = [...sheet.cssRules].filter(({style}) => {
+    if (!style || !style.fontWeight.includes('600')) return false;
+    const sample = samples.get(style.fontFamily.replace(/["']/g,''));
+    if (!sample) return false;
+    const ranges = style.getPropertyValue('unicode-range');
+    if (!ranges) return true;
+    const points = [...new Set(sample)].map(c => c.codePointAt(0));
+    return ranges.split(',').some(range => {
+      const [low,high=low] = range.trim().slice(2).split('-');
+      return points.some(p => p >= parseInt(low,16) && p <= parseInt(high,16));
+    });
+  });
+  return (await Promise.all(rules.map(async rule => {
+    const source = rule.style.getPropertyValue('src').match(/url\(["']?([^"')]+)["']?\)/)?.[1];
+    if (!source) return '';
+    const response = await fetch(source);
+    if (!response.ok) throw Error('Could not load scoreboard fonts.');
+    const blob = await response.blob();
+    const reader = new FileReader();
+    const data = await new Promise((resolve,reject) => {
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
+    return rule.cssText.replace(source,data);
+  }))).join('\n');
+}
+
+export function htmlPage({title, headers, rows, nameIndex}, fonts='') {
+  const cells = (values, tag) => values.map((v,i) => `<${tag}${i===nameIndex?' class="name"':''}>${escapeText(v)}</${tag}>`).join('');
   return `<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escapeText(title || 'Scoreboard')}</title>
 <style>
-body{background:#131517;color:white;margin:24px;font:600 14px Arial,sans-serif}
-h1{font-size:20px}table{border-collapse:collapse;background:#1a1c20;white-space:pre}
-th,td{text-align:left;padding:10px 14px}th{color:#bdc6d5;border-bottom:1px solid #414752}
-tbody tr:nth-child(even){background:#26282c}
+${fonts}
+body{background:#131517;color:white;margin:0;padding:${padding}px;width:max-content;font:600 13px ${sans}}
+h1{font:600 18px/34px ${heading};margin:0 0 16px}
+main{background:#1a1c20;border:1px solid #313336;border-radius:${radius}px;overflow:hidden}
+table{border-collapse:collapse;width:100%;white-space:pre}
+th,td{box-sizing:border-box;text-align:left;padding:0 12px;height:${rowHeight}px}
+th{color:#ffffff99;border-bottom:1px solid #ffffff1a}
+th+th{border-left:1px solid #313336}
+td:not(.name){font-family:${mono}}
+tbody tr:nth-child(even){background:#ffffff0d}
 </style>
 ${title ? `<h1>${escapeText(title)}</h1>` : ''}
-<table><thead><tr>${cells(headers,'th')}</tr></thead>
-<tbody>${rows.map(row => `<tr>${cells(row,'td')}</tr>`).join('\n')}</tbody></table></html>`;
+<main><table><thead><tr>${cells(headers,'th')}</tr></thead>
+<tbody>${rows.map(row => `<tr>${cells(row,'td')}</tr>`).join('\n')}</tbody></table></main></html>`;
 }
 
-const rowHeight = 36;
-function layout({title, headers, rows}) {
+function layout({title, headers, rows, nameIndex}, fonts) {
   const ctx = document.createElement('canvas').getContext('2d');
-  ctx.font = 'bold 14px Arial, sans-serif';
   const widths = headers.map((label, i) => {
+    ctx.font = '600 13px '+sans;
     let width = ctx.measureText(label).width;
+    ctx.font = '600 13px '+(i===nameIndex?sans:mono);
     for (const row of rows) width = Math.max(width, ctx.measureText(row[i]).width);
-    return Math.ceil(width) + 32;
+    return Math.ceil(width) + 26;
   });
-  ctx.font = 'bold 20px Arial, sans-serif';
-  const width = Math.max(widths.reduce((a,b) => a+b), Math.ceil(ctx.measureText(title).width)+32);
-  return {widths, width, top: title ? 52 : 0};
+  ctx.font = '600 18px '+heading;
+  const cardWidth = Math.max(widths.reduce((a,b) => a+b), Math.ceil(ctx.measureText(title).width)+2);
+  return {widths, cardWidth, top: padding + (title ? 50 : 0), fonts};
 }
 
-function svgPage({title, headers, rows}, {widths, width, top}) {
-  const height = top + (rows.length + 1) * rowHeight;
-  const parts = [`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" font-family="Arial, sans-serif" font-weight="bold" font-size="14" fill="white" xml:space="preserve">
-<rect width="100%" height="100%" fill="#1a1c20"/>`];
-  if (title) parts.push(`<text x="16" y="33" font-size="20">${escapeText(title)}</text>`);
+function svgPage({title, headers, rows, nameIndex}, {widths, cardWidth, top, fonts}) {
+  const cardHeight = (rows.length + 1) * rowHeight;
+  const height = top + cardHeight + padding, width = cardWidth + padding*2;
+  const card = `x="${padding}" y="${top}" width="${cardWidth}" height="${cardHeight}" rx="${radius}"`;
+  const parts = [`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" font-family="${sans}" font-weight="600" font-size="13" fill="white" xml:space="preserve">
+<style>${fonts}</style>
+<rect width="100%" height="100%" fill="#131517"/>
+<clipPath id="card"><rect ${card}/></clipPath>
+<rect ${card} fill="#1a1c20"/>`];
+  if (title) parts.push(`<text x="${padding}" y="${padding+23}" font-family="${heading}" font-size="18">${escapeText(title)}</text>`);
+  parts.push(`<g clip-path="url(#card)"><path d="M${padding} ${top+rowHeight}h${cardWidth}" stroke="white" stroke-opacity=".1"/>`);
   function line(values, index) {
     const y = top + index * rowHeight;
-    if (index % 2 === 0) parts.push(`<rect y="${y}" width="100%" height="${rowHeight}" fill="#26282c"/>`);
-    let x = 16;
+    if (index && index % 2 === 0) parts.push(`<rect y="${y}" width="100%" height="${rowHeight}" fill-opacity=".05"/>`);
+    let x = padding;
     values.forEach((value,i) => {
-      parts.push(`<text x="${x}" y="${y+23}" fill="${index ? 'white' : '#bdc6d5'}">${escapeText(value)}</text>`);
+      if (!index && i) parts.push(`<path d="M${x} ${top}v${rowHeight}" stroke="#313336"/>`);
+      parts.push(`<text x="${x+12}" y="${y+22}" font-family="${index && i!==nameIndex ? mono : sans}" fill-opacity="${index ? 1 : .6}">${escapeText(value)}</text>`);
       x += widths[i];
     });
   }
   line(headers, 0);
   rows.forEach((row,i) => line(row,i+1));
-  parts.push('</svg>');
+  parts.push(`</g><rect ${card} fill="none" stroke="#313336"/></svg>`);
   return new Blob(parts, {type:'image/svg+xml'});
 }
 
@@ -124,8 +181,10 @@ async function* pdfPages(table, dimensions) {
 }
 
 export async function exportFile(table, format) {
-  if (format === 'html') return new Blob([htmlPage(table)], {type:'text/html'});
-  const dimensions = layout(table);
+  // Managed browsers may allow the stylesheet but block the font files.
+  const fonts = await embedFonts(table).catch(() => '');
+  if (format === 'html') return new Blob([htmlPage(table, fonts)], {type:'text/html'});
+  const dimensions = layout(table, fonts);
   if (format === 'pdf') return pdfDocument(pdfPages(table, dimensions));
   const svg = svgPage(table, dimensions);
   if (format === 'svg') return svg;
@@ -167,7 +226,8 @@ export function setupExport(hideTooltip) {
   $('export').onclick = () => {
     hideTooltip();
     const title = $('title').textContent;
-    const headers = Array.from($('head').rows[0].cells, cell => cell.textContent);
+    const columns = Array.from($('head').rows[0].cells);
+    const headers = columns.map(cell => cell.textContent);
     const teams = Array.from($('rows').rows, tr => {
       const name = tr.querySelector('[data-field="TeamName"]')?.textContent;
       const id = tr.dataset.teamId;
@@ -192,6 +252,7 @@ export function setupExport(hideTooltip) {
       const table = {
         title: $('exportName').checked ? title : '',
         headers: headers.filter(columnSelected),
+        nameIndex: columns.filter(columnSelected).findIndex(cell => cell.classList?.contains('name')),
         rows: teams.filter(teamSelected).map(t => t.cells.filter(columnSelected))
       };
       const controls = [...dialog.querySelectorAll('input, select, button, fieldset')];

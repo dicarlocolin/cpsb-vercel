@@ -163,7 +163,7 @@ function render(){
 async function load(manual=false){
  if(fetchInFlight||document.hidden)return;
  clearTimeout(refreshTimer);fetchInFlight=true;
- const started=Date.now(),settings=config;
+ const settings=config;
  const button=$('updated');
  button.disabled=true;
  button.textContent='Updating…';
@@ -191,7 +191,7 @@ async function load(manual=false){
   const result=await read(query);
   pending=result.pending;
   earliest=Date.now()+(result.nextCheckMs||0);
-  if(settings===config&&result.data)show(result,false);
+  if(settings===config&&result.data)await show(result,false);
   function show(j,preview){
    scoreHighlights.observe(j.data);
    totalScoreHighlights.observe(j.data.map(team=>({team_number:team.team_number,ccs_score:team.total})));
@@ -210,7 +210,7 @@ async function load(manual=false){
    if(preview)button.textContent=elapsedLabel();
    if(selected&&!preview&&!document.hidden){
     const row=rows().find(r=>r.TeamID===selected);
-    if(row)details(row,true,manual);
+    if(row)return details(row,true,manual);
    }
   }
  }catch(e){
@@ -219,7 +219,7 @@ async function load(manual=false){
  }finally{
   retrying=pending;fetchInFlight=false;button.disabled=false;
   button.textContent=lastFetch?elapsedLabel():pending?'Updating…':'Connection unavailable';
-  nextFetchTarget=settings!==config?0:pending?Date.now()+2000:Math.max(earliest,Date.now()+1000,started+config.refreshSeconds*1000);
+  nextFetchTarget=settings!==config?0:Math.max(earliest,Date.now()+config.refreshSeconds*1000);
   scheduleRefresh();
  }
 }
@@ -253,6 +253,7 @@ function chart(container,title,{crosshair=false}={}){
  const node=(tag,attributes={})=>{const n=document.createElementNS(ns,tag);for(const [key,value]of Object.entries(attributes))n.setAttribute(key,value);return n};
  const svg=node('svg',{viewBox:'0 0 600 170',role:'img','aria-label':title});
  const heading=el('h3',title),empty=el('p','No history available yet.','muted'),legend=el('div',null,'legend');
+ svg.style.display='none';
  const gridLabels=[];
  for(let g=0;g<4;g++){
   const y=15+g*40;
@@ -344,7 +345,7 @@ function setStat(view,key,label,value){
 function openDetailView(id){
  hideGraphTooltip();$('graphs').replaceChildren();$('stats').replaceChildren();
  const zone=el('p',null,'muted'),notice=el('p','Loading history…','muted');
- const body=el('div'),imageContainer=el('div'),sumContainer=el('div'),totalContainer=el('div');body.hidden=true;
+ const body=el('div'),imageContainer=el('div'),sumContainer=el('div'),totalContainer=el('div');
  body.append(imageContainer,sumContainer,totalContainer,el('p','Public total history keeps each image’s last reported score when it stops reporting, and includes images from their first report onward. Polling history is saved in this browser for up to seven days (3,000 points per followed team). Clearing browser data removes it.','muted'));
  $('graphs').append(zone,notice,body);
  const list=el('dl'),images=el('div',null,'image-stats');
@@ -368,35 +369,36 @@ async function details(r,refresh=false,manual=false){
  if(view.zone.textContent!==zoneNote)view.zone.textContent=zoneNote;
  setStat(view,'zone','Time zone',zone);
  const token=++request;
+ const observedTotal=observations.get(r.TeamID);
+ view.totalChart.update(observedTotal.map(v=>formatTimestamp(v[0]*1000,config.localTimes,true)),[observedTotal.map(v=>v[1])],['CCS total'],observedTotal.map(v=>v[0]));
+ setStat(view,'observation','Latest observation',observedTotal.length?formatTimestamp(observedTotal.at(-1)[0]*1000,config.localTimes,true):'—');
  const tableImages=imageScores.get(r.TeamID);
  if(tableImages?.length&&!view.imageNodes.size)renderImageStats(view,tableImages,new Map());
  try{
   const cached=detailCache.get(r.TeamID);let j=cached?.data;
-  if(!refresh||r.ImageActivity===true||!j||cached.activity===true){
-   const response=await fetch('/api/team?team='+encodeURIComponent(r.TeamID)+(manual?'&fresh=1':''),{cache:'no-store'});
+  const opening=!refresh||manual||!j;
+  if(opening||r.ImageActivity===true||j.pending||cached.activity===true){
+   const response=await fetch('/api/team?team='+encodeURIComponent(r.TeamID)+(opening?'&open=1':'')+(manual?'&fresh=1':''),{cache:'no-store'});
    j=await response.json();
    if(token!==request)return;if(!response.ok)throw Error(j.error);
+   if(!j.chart&&cached?.data.chart)j.chart=cached.data.chart;
+   if(!j.images.data.length)j.images.data=tableImages??cached?.data.images.data??[];
    detailCache.set(r.TeamID,{data:j,activity:r.ImageActivity});
   }
   if(token!==request)return;
   view.notice.textContent=j.chart?'':'Public image history is unavailable.';
-  view.notice.hidden=Boolean(j.chart);view.body.hidden=false;
+  view.notice.hidden=Boolean(j.chart);
   const reference=lastFetch||Date.now(),c=j.chart;
   renderImageStats(view,j.images.data,imageReportSpans(c,reference));
   const history=c?.rows??[],names=(c?.cols??[]).slice(1).map(column=>column.label);
   const labels=history.map(row=>formatPublicTime(row.c[0].v,config.localTimes,reference));
   const publicKeys=history.map(row=>row.c[0].v);
-  if(c){
-   view.imageChart.update(labels,names.map((_,i)=>history.map(row=>{
+  view.imageChart.update(labels,names.map((_,i)=>history.map(row=>{
     const v=row.c[i+1]?.v;return v==null||v==='null'?null:Number(v);
    })),names,publicKeys);
-   view.sumChart.update(labels,[totalImageHistory(c)],['Image score total'],publicKeys);
-  }
-  const observedTotal=observations.get(r.TeamID);
-  view.totalChart.update(observedTotal.map(v=>formatTimestamp(v[0]*1000,config.localTimes,true)),[observedTotal.map(v=>v[1])],['CCS total'],observedTotal.map(v=>v[0]));
+  view.sumChart.update(labels,c?[totalImageHistory(c)]:[],['Image score total'],publicKeys);
   const publicTimes=history.map(row=>publicTimestamp(row.c[0].v,reference)).filter(v=>v!==null);
   if(c)setStat(view,'publicSample','Latest public sample',publicTimes.length?formatTimestamp(Math.max(...publicTimes),config.localTimes):'—');
-  setStat(view,'observation','Latest observation',observedTotal.length?formatTimestamp(observedTotal.at(-1)[0]*1000,config.localTimes,true):'—');
  }catch(e){if(token===request){view.notice.textContent=e.message;view.notice.hidden=false}}
 }
 function renderImageStats(view,images,reportSpans){
@@ -528,7 +530,6 @@ $('form').onsubmit=async e=>{
   if(previousSoundId&&previousSoundId!==next.soundAlert?.soundId)soundStore.remove(previousSoundId).catch(()=>{});
   scoreGains.reset();scoreGains.observe(data,teamId);
   updateSoundButton();$('settings').close();render();
-  if(selected){const row=rows().find(r=>r.TeamID===selected);if(row)details(row,true)}
   nextFetchTarget=0;load();
  }catch(err){
   if(pendingSoundId)soundStore.remove(pendingSoundId).catch(()=>{});

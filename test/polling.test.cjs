@@ -9,10 +9,10 @@ test('show saved rows before the live reply, pause hidden tabs and distinguish m
   const listen=(name,fn)=>{events[name]=fn;};
   const document={hidden:false,addEventListener:listen};
   const tracker={observe:()=>false};
-  let scheduled, finish;
+  let scheduled, finish, delay, now=130000;
   const context={
     document,window:{addEventListener:listen},URLSearchParams,
-    setTimeout:fn=>{scheduled=fn;},clearTimeout:()=>{scheduled=null;},
+    Date:{now:()=>now},setTimeout:(fn,ms)=>{scheduled=fn;delay=ms;},clearTimeout:()=>{scheduled=null;},
     $:id=>nodes[id],config:{refreshSeconds:30,teams:'a',columns:[],showImageScores:true},
     lastFetch:0,selected:null,imageScores:new Map(),vulnTotals:{},data:[],
     scoreHighlights:tracker,totalScoreHighlights:tracker,scoreGains:tracker,
@@ -31,7 +31,8 @@ test('show saved rows before the live reply, pause hidden tabs and distinguish m
   await new Promise(resolve=>setImmediate(resolve));
   assert.deepEqual(shown,[10]);
   assert.doesNotMatch(requests[1],/fresh=1/);
-  finish();await initial;
+  now+=12000;finish();await initial;
+  assert.equal(delay,30000);
   assert.deepEqual(shown,[10,20]);
   assert.equal(scheduled,load);
   document.hidden=true;events.visibilitychange();
@@ -42,4 +43,19 @@ test('show saved rows before the live reply, pause hidden tabs and distinguish m
   await nodes.updated.onclick();
   assert.match(requests[2],/fresh=1/);
   assert.deepEqual(shown,[10,20,30]);
+  context.config.refreshSeconds=60;
+  context.fetch=async()=>({ok:true,json:async()=>({pending:true,data:null})});
+  await scheduled();
+  assert.equal(delay,60000);
+  context.selected='a';
+  context.rows=()=>[{TeamID:'a'}];
+  context.fetch=async()=>({ok:true,json:async()=>({data:[{team_number:'a',ccs_score:31}],fetchedAt:124})});
+  context.details=()=>new Promise(resolve=>{finish=resolve});
+  const refreshing=scheduled();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(scheduled,null);
+  now+=10000;
+  finish();
+  await refreshing;
+  assert.equal(delay,60000);
 });

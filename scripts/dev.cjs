@@ -5,7 +5,7 @@ const {createScoreboard} = require('../lib/scoreboard.cjs');
 const api = createScoreboard();
 const root = path.resolve(__dirname, '../public');
 const {redirects} = require('../vercel.json');
-const types = {'.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml'};
+const types = {'.txt': 'text/plain', '.xml': 'application/xml', '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml'};
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   if (url.pathname.startsWith('/api/')) return api(req, res);

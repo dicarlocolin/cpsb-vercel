@@ -84,3 +84,52 @@ test('dialog freezes image scores and exports only checked teams and fields', as
   assert.doesNotMatch(html, /Team|new score|2\.50|<h1>/);
   t.mock.timers.tick(60000);
 });
+
+test('exports embed scoreboard fonts and keep the name column, padding and rounded card', async t => {
+  const families=['Inter','JetBrains Mono','Zalando Sans Expanded'];
+  const cssRules=families.map((family,i)=>{
+    const url='data:font/woff2;base64,AA'+i+'=';
+    return {
+      style:{fontFamily:family,fontWeight:'600',getPropertyValue:key=>key==='src'?'url('+url+')':'U+0000-00FF'},
+      cssText:"@font-face{font-family:'"+family+"';src:url("+url+")}"
+    };
+  });
+  global.document={
+    fonts:{ready:Promise.resolve(),load:async()=>[]},
+    getElementById:()=>({sheet:{cssRules}}),
+    createElement:()=>({getContext:()=>({measureText:s=>({width:s.length*8})})})
+  };
+  global.FileReader=class {
+    readAsDataURL(){this.result='data:font/woff2;base64,AABB';this.onload()}
+  };
+  t.after(()=>{delete global.document;delete global.FileReader});
+  const data={...table,nameIndex:0};
+  const html=await (await exportFile(data,'html')).text();
+  const svg=await (await exportFile(data,'svg')).text();
+  for(const page of [svg,html]){
+    assert.equal(page.match(/data:font\/woff2;base64,AABB/g).length,3);
+    assert.doesNotMatch(page,/Arial/);
+  }
+  assert.match(html,/padding:16px/);
+  assert.match(html,/border-radius:8px/);
+  assert.match(html,/<td class="name">&lt;script&gt;/);
+  assert.match(svg,/<rect x="16" y="66" [^>]*rx="8"/);
+  assert.match(svg,/font-family="Inter,sans-serif"[^>]*>&lt;script&gt;/);
+  assert.match(svg,/font-family="'JetBrains Mono',monospace"[^>]*>2.50/);
+  const noTitle=await (await exportFile({...data,title:''},'svg')).text();
+  assert.match(noTitle,/<rect x="16" y="16" /);
+});
+
+test('a blocked web font still allows a standalone export', async t => {
+  let attempted=false;
+  global.document={
+    fonts:{ready:Promise.resolve(),load:async()=>{attempted=true;throw Error('Font blocked')}},
+    getElementById:()=>({sheet:{cssRules:[]}})
+  };
+  t.after(()=>{delete global.document});
+  const html=await (await exportFile({...table,nameIndex:0},'html')).text();
+  assert.ok(attempted);
+  assert.match(html,/A &amp; B/);
+  assert.match(html,/2\.50/);
+  assert.doesNotMatch(html,/fonts\.googleapis|fonts\.gstatic/);
+});

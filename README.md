@@ -27,7 +27,7 @@ You can also deploy the current branch using `npx vercel` for a preview and `npx
 3. Redeploy. Open the scoreboard, check for `cpsb/v1/board` in Firebase, then open a second browser and confirm the saved timestamp is visible before live data arrives. A request to `/api/scores?cached=1` only reads storage. A cold cache returns `data: null`.
 4. Without either variable, development uses temporary process memory. It cannot share data across instances or preserve a finished round after restart. Setting only one variable is a configuration error.
 
-Clients read through Vercel. Only visible pages schedule automatic checks. One conditional Firebase write claims each due refresh across Vercel instances. The shared standings and five-minute activity feed are checked together on demand. Only active followed teams with enabled image or vulnerability columns request image data. Opening details also requests active team charts and images. Inactive and unknown teams use saved details when available. No cron job or unattended worker runs.
+Clients read through Vercel. Only visible pages schedule automatic checks. One conditional Firebase write claims each due refresh across Vercel instances. The shared standings and five-minute activity feed are checked together on demand. Only active followed teams with enabled image or vulnerability columns request image data. Opening a team uses saved details for inactive and unknown teams and fetches missing charts or images on demand. Automatic updates pause for these teams. No cron job or unattended worker runs.
 
 The timestamp button requests fresh upstream data through Vercel with a shared five-second cooldown per resource. Other viewers see the result on their next check. Empty or failed responses preserve the last valid snapshot and original timestamp. Saved snapshots use gzip and base64 to preserve chart gaps and arrays. There is no official round ID. Archive and clear `cpsb/v1` between rounds if team IDs will be reused. Only already cached teams and charts are available offline from CyberPatriot. Firebase and Vercel must remain reachable.
 
@@ -54,10 +54,24 @@ Observed CCS totals are saved **in this browser**, for followed teams only, with
 
 Activity uses the official five-minute Active Teams list. Three consecutive fresh polls with unchanged source play time mark a listed team inactive; a changed time reactivates it. Counters are shared in the saved board. Missing/stale activity becomes Unknown; clocks freeze when stale. Inactive team details and optional vulnerability totals pause until activity resumes. Unchanged inactive scores do not create extra history samples, but final score changes are retained.
 
-The default refresh interval is 30 seconds. Longer configured intervals are respected. The shared cache stores the latest scores, while observed score history stays local.
+Automatic checks wait at least 30 seconds after the previous score request completes, including pending responses. Longer configured intervals are respected. The on-screen clocks update locally every second. The shared cache stores the latest scores, while observed score history stays local.
 
 ## Public data limitations
 
 Scores are provisional public values and may exclude penalties. Warning codes M/S/T/U are source warnings, not numerical penalties. Overall reflects source ordering. Public APIs are undocumented and may change; failures retain prior displayed data and show an error. The source does not explicitly identify the round. Clear site observations between rounds to avoid mixing history.
 
 Source: https://scoreboard.uscyberpatriot.org/
+
+## Search and school access
+
+The canonical homepage is https://dicar.lol/. If the final hostname changes, update the canonical link in `public/index.html`, `public/robots.txt`, `public/sitemap.xml`, and the search test together. Keep previews out of search. After publishing, check the production homepage without signing in, verify the domain in Google Search Console, submit the sitemap and inspect the live homepage.
+
+Test the exact production URL on a managed student device on school Wi-Fi. Verify that Configure saves, scores load, a team chart opens and downloads work. The browser requests scores and charts from the same origin. Google Fonts is optional. If the filter blocks the domain, give school IT the URL, block category and a description of the tool as an unofficial educational competition scoreboard for public CyberPatriot results.
+
+## Moving existing browsers to dicar.lol
+
+Attach both `cpsb.vercel.app` and `dicar.lol` to the same production deployment. Keep the old domain serving the application. A redirect in Vercel or DNS forwarding would skip the old origin's browser storage. Verify that `https://dicar.lol/move-ready.txt` returns `cpsb-migration-v1` with the CORS header for the old origin. If that check fails the old app continues working. Preview hosts and localhost skip migration.
+
+Open the old URL in the browser profile where the scoreboard was configured. Small settings, panel height and score histories travel in a temporary URL fragment. The fragment is encoded, not encrypted. It may be visible in the address bar or to browser extensions. The app removes it before starting analytics. Never share a transfer URL. WAV files and larger histories use a user-opened tab and origin-checked messages. If the browser suppresses referrers, choose Retry transfer to use that tab flow.
+
+Before rollout, check a saved board with an alias and a graph, then a separate profile with a WAV alert. Verify the clean destination URL, success message, settings and audio. Edit the destination, revisit the old URL and confirm the newer settings survive. No source data is deleted. The transfer runs per browser profile and does not sync data across devices.

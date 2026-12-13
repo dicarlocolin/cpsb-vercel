@@ -161,3 +161,25 @@ test('inactive, frozen and unknown teams pause optional requests until activity 
   listed=true; play_time='00:03:00'; await poll();
   assert.equal(images,4);
 });
+
+test('opening an inactive team fills missing history once without starting background polling', async () => {
+  let time=100000, calls=0;
+  const request=fixture(async address=>{
+    if(address.includes('recent'))return {data:[]};
+    if(address.includes('/api/team/'))return {data:[{team_number:'idle'}]};
+    calls++;
+    return address.includes('chart') ? {cols:[{}, {label:'Win'}], rows:[{c:[{v:'12/12 14:00'},{v:88}]}]} : {data:[{image:'Win'}]};
+  },()=>time);
+  await request('/api/scores');
+  const path='/api/team?team=idle';
+  assert.equal((await (await request(path)).json()).chart,null);
+  assert.equal(calls,0);
+  const details=await (await request(path+'&open=1')).json();
+  assert.equal(details.chart.rows[0].c[1].v,88);
+  assert.equal(calls,2);
+  time+=60000;
+  await request('/api/scores');
+  await request(path);
+  await request(path+'&open=1');
+  assert.equal(calls,2);
+});

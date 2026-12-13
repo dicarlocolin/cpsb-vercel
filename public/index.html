@@ -1,5 +1,23 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CyPat Scoreboard</title><link rel="stylesheet" href="style.css"><body>
-<header><h1 id="title">CyPat Scoreboard</h1><i></i><span>Current scoreboard</span><i></i><span id="date"></span><i></i><button type="button" id="updated" title="Refresh scores from CyberPatriot" aria-label="Refresh scores from CyberPatriot">Connecting…</button><button id="enablesound" hidden>Enable sound</button><button id="export">Export</button><button id="configure">Configure</button></header>
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CyberPatriot Leaderboard &amp; Team Score Tracker | CyPat Scoreboard</title>
+<meta name="description" content="Build a CyberPatriot leaderboard for up to 50 teams. Compare overall, CCS and Cisco scores, view score history by image, and export your standings.">
+<link rel="canonical" href="https://dicar.lol/">
+<link rel="stylesheet" href="style.css">
+<link id="fonts" rel="stylesheet" crossorigin media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&amp;family=JetBrains+Mono:wght@600&amp;family=Zalando+Sans+Expanded:wght@400;600&amp;display=swap">
+<script type="module">
+  import {migrate} from './migration.mjs';
+  if (await migrate()) {
+    if (!['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
+      window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };
+      const analytics = document.createElement('script');
+      analytics.src = '/_vercel/insights/script.js';
+      document.head.append(analytics);
+    }
+    await import('./app.js');
+  }
+</script>
+<body>
+<header><h1 id="title">CyPat Scoreboard</h1><i></i><span>CyberPatriot leaderboard</span><i></i><span id="date"></span><i></i><button type="button" id="updated" title="Refresh scores from CyberPatriot" aria-label="Refresh scores from CyberPatriot">Connecting…</button><button id="enablesound" hidden>Enable sound</button><button id="export">Export</button><button id="configure">Configure</button></header>
 <dialog id="exportDialog" aria-labelledby="exportTitle">
   <form id="exportForm">
     <h2 id="exportTitle">Export scoreboard</h2>
@@ -20,5 +38,24 @@
     <footer><button type="button" id="exportCancel">Cancel</button><button id="download">Download</button></footer>
   </form>
 </dialog>
-<main><section class="tablebox"><table><thead id="head"></thead><tbody id="rows"></tbody></table><p id="status" role="status"></p></section><div id="detailsresize" role="separator" aria-label="Resize team details" aria-orientation="horizontal" aria-valuemin="30" aria-valuemax="85" tabindex="0" hidden><span aria-hidden="true"><i></i><i></i><i></i></span></div><section id="details" hidden><div class="detailtitle"><h2 id="teamtitle"></h2><button id="close">Close</button></div><div class="detailgrid"><div id="graphs"></div><div id="stats"></div></div></section></main>
-<dialog id="settings"><form id="form"><h2>Configure scoreboard</h2><label>Scoreboard name<input id="boardname" required></label><label>Teams (up to 50) — one ID per line; optional alias after a comma<textarea id="teams" rows="7" placeholder="19-0512, My team"></textarea></label><label>Time format<select id="timeformat"><option>HH:MM:SS</option><option>HH:MM</option><option>minutes</option><option>hours</option></select></label><label class="timezone-toggle"><input id="localtimes" type="checkbox" aria-describedby="timezonehelp"> Show timestamps in my current time zone</label><p id="timezonehelp" class="muted">Local zone: <span id="localtimezone"></span>. Off uses UTC. Play time and other durations stay unchanged.</p><label>Refresh interval (seconds)<input id="refreshinterval" type="number" min="30" max="3600" step="1" required></label><fieldset id="soundsettings"><legend>Score sound</legend><label>Play when this team gains points<select id="soundteam" aria-describedby="soundhelp"><option value="">Off</option></select></label><label>Upload a WAV sound<input id="soundfile" type="file" accept=".wav,audio/wav,audio/x-wav" aria-describedby="soundhelp"></label><p id="soundname" class="muted">No sound uploaded.</p><div class="soundactions"><button id="testsound" type="button" disabled>Test sound</button><button id="removesound" type="button" disabled>Remove sound</button></div><p id="soundhelp" class="muted">WAV files are saved in this browser. No upload size cap; available device storage applies. Plays once when a refresh detects a higher score. Keep the scoreboard open; after reloading, click Enable sound.</p><p id="sounderror" role="alert"></p></fieldset><fieldset><legend>Visible columns</legend><div id="columns"></div><label><input id="showimages" type="checkbox"> Individual image scores</label></fieldset><label>Calculated columns — Name = expression, one per line<textarea id="formulas" rows="4" placeholder="PPM = CCSScore / TimeMinutes"></textarea></label><p class="muted">Use numbers, parentheses, + − * / and numeric field names: Score, CCSScore, NetAcadPT, NetAcadQuiz, TimeMinutes, TimeHours, TimeSeconds, Images, VulnsFound, VulnsRemaining, Overall. Earlier calculated columns can also be referenced.</p><p id="configerror" role="alert"></p><footer><button type="button" id="cancel">Cancel</button><button>Confirm</button></footer></form></dialog><script type="module" src="app.js"></script></body></html>
+<main><noscript>Enable JavaScript to load CyberPatriot scores. You can still read the guide below.</noscript><section class="tablebox"><table><thead id="head"></thead><tbody id="rows"></tbody></table><p id="status" role="status"></p></section><div id="detailsresize" role="separator" aria-label="Resize team details" aria-orientation="horizontal" aria-valuemin="30" aria-valuemax="85" tabindex="0" hidden><span aria-hidden="true"><i></i><i></i><i></i></span></div><section id="details" hidden><div class="detailtitle"><h2 id="teamtitle"></h2><button id="close">Close</button></div><div class="detailgrid"><div id="graphs"></div><div id="stats"></div></div></section></main>
+<details class="guide">
+  <summary>How to use the CyberPatriot leaderboard</summary>
+  <p>CyPat Scoreboard is an unofficial tool for students and coaches. It uses public CyberPatriot competition scores. The latest available scores may be from an earlier round.</p>
+  <p>Choose <strong>Configure</strong> and enter up to 50 team IDs, one per line. Add a name after a comma, like <code>19-0512, My team</code>. Choose the columns you want, then select <strong>Confirm</strong>.</p>
+  <p>Sort by <strong>Score</strong> to compare overall totals. Choose a team to see its CCS score history, individual image scores and Cisco results. Select the update timer to request fresh scores or <strong>Export</strong> to save the standings as PNG, SVG, HTML or PDF.</p>
+</details>
+<dialog id="settings"><form id="form"><h2>Configure scoreboard</h2><label>Scoreboard name<input id="boardname" required></label><label>Teams (up to 50) — one ID per line; optional alias after a comma<textarea id="teams" rows="7" placeholder="19-0512, My team"></textarea></label><label>Time format<select id="timeformat"><option>HH:MM:SS</option><option>HH:MM</option><option>minutes</option><option>hours</option></select></label><label class="timezone-toggle"><input id="localtimes" type="checkbox" aria-describedby="timezonehelp"> Show timestamps in my current time zone</label><p id="timezonehelp" class="muted">Local zone: <span id="localtimezone"></span>. Off uses UTC. Play time and other durations stay unchanged.</p><label>Refresh interval (seconds)<input id="refreshinterval" type="number" min="30" max="3600" step="1" required></label><fieldset id="soundsettings"><legend>Score sound</legend><label>Play when this team gains points<select id="soundteam" aria-describedby="soundhelp"><option value="">Off</option></select></label><label>Upload a WAV sound<input id="soundfile" type="file" accept=".wav,audio/wav,audio/x-wav" aria-describedby="soundhelp"></label><p id="soundname" class="muted">No sound uploaded.</p><div class="soundactions"><button id="testsound" type="button" disabled>Test sound</button><button id="removesound" type="button" disabled>Remove sound</button></div><p id="soundhelp" class="muted">WAV files are saved in this browser. No upload size cap; available device storage applies. Plays once when a refresh detects a higher score. Keep the scoreboard open; after reloading, click Enable sound.</p><p id="sounderror" role="alert"></p></fieldset><fieldset><legend>Visible columns</legend><div id="columns"></div><label><input id="showimages" type="checkbox"> Individual image scores</label></fieldset><label>Calculated columns — Name = expression, one per line<textarea id="formulas" rows="4" placeholder="PPM = CCSScore / TimeMinutes"></textarea></label><p class="muted">Use numbers, parentheses, + − * / and numeric field names: Score, CCSScore, NetAcadPT, NetAcadQuiz, TimeMinutes, TimeHours, TimeSeconds, Images, VulnsFound, VulnsRemaining, Overall. Earlier calculated columns can also be referenced.</p><p id="configerror" role="alert"></p><footer><button type="button" id="cancel">Cancel</button><button>Confirm</button></footer></form></dialog>
+<dialog id="move" aria-labelledby="moveTitle" aria-describedby="moveMessage">
+  <form method="dialog">
+    <span class="moveDomain">cpsb.vercel.app <span aria-hidden="true">→</span> dicar.lol</span>
+    <h2 id="moveTitle">CyberPatriot Scoreboard has been moved.</h2>
+    <p id="moveMessage"></p>
+    <footer>
+      <a id="moveSkip" href="https://dicar.lol/" hidden>Continue without copying</a>
+      <button id="moveOther" value="no" hidden></button>
+      <button id="moveAction" value="yes" autofocus></button>
+    </footer>
+  </form>
+</dialog>
+</body></html>
