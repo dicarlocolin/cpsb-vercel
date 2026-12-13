@@ -17,7 +17,7 @@ html{height:100%;overflow:hidden}body{height:100dvh;overflow:hidden;display:flex
 main{gap:0}.tablebox{min-height:70px}#details{min-height:120px}#detailsresize{height:12px;flex:0 0 12px;cursor:row-resize;touch-action:none;display:flex;align-items:center;justify-content:center;border-radius:4px}#detailsresize[hidden]{display:none}#detailsresize>span{display:flex;gap:4px;padding:2px 12px}#detailsresize i{display:block;width:4px;height:4px;border-radius:50%;background:#ffffff66}#detailsresize:hover i,#detailsresize:focus-visible i,.resizing-details #detailsresize i{background:#8eb5ff}#detailsresize:focus-visible{outline:2px solid #8eb5ff;outline-offset:-2px}.resizing-details,.resizing-details *{cursor:row-resize!important;user-select:none!important}
 
 /* Score sound controls share the existing configuration styles. */
-header #enablesound{margin-left:auto}header #enablesound:not([hidden])+#configure{margin-left:0}.soundactions{display:flex;gap:8px;flex-wrap:wrap}button:disabled{opacity:.45;cursor:default;filter:none}#sounderror{color:#ffaaaa}#soundsettings label:first-of-type{margin-top:8px}#soundhelp{line-height:1.5}#soundname{overflow-wrap:anywhere}
+header #enablesound{margin-left:auto}header #enablesound:not([hidden])+#export{margin-left:0}.soundactions{display:flex;gap:8px;flex-wrap:wrap}button:disabled{opacity:.45;cursor:default;filter:none}#sounderror{color:#ffaaaa}#soundsettings label:first-of-type{margin-top:8px}#soundhelp{line-height:1.5}#soundname{overflow-wrap:anywhere}
 
 /* Hold score changes for five seconds, then fade to white over one second. */
 td[data-field="Score"].score-change{animation:score-change 6s linear}
@@ -25,3 +25,19 @@ td[data-field="Score"].score-change{animation:score-change 6s linear}
 
 .image-stats>section{border-top:1px solid #313336;padding-top:16px;margin-top:16px}
 .image-stats dl{gap:8px 16px;margin-bottom:0}
+
+header #updated{margin:0;padding:3px 4px;background:transparent;border:0;font:inherit;color:#a4aab2;cursor:pointer}
+header #updated:hover:not(:disabled),header #updated:focus-visible{color:#fff;text-decoration:underline}
+header #updated:disabled{cursor:progress}
+
+header #configure{margin-left:0}
+#export,#exportCancel{background:#313743;color:white}
+#exportDialog{width:480px}
+#exportDialog fieldset{min-width:0;margin:12px 0;padding:6px 12px 12px;border-radius:6px}
+#exportDialog fieldset label{display:flex;align-items:baseline;gap:8px;margin:4px 0;overflow-wrap:anywhere}
+#exportDialog fieldset>label{font-weight:600;padding-bottom:8px;border-bottom:1px solid #313336}
+#exportDialog input{flex:none;margin:0;accent-color:#8eb5ff}
+#exportColumns,#exportTeams{display:grid;gap:4px 12px;max-height:20vh;overflow:auto;padding:4px}
+#exportColumns{grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr))}
+#exportError{color:#ffaaaa}
+#exportDialog button:disabled{opacity:.5;cursor:default}

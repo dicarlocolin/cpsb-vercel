@@ -2,8 +2,9 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const {createScoreboard} = require('../lib/scoreboard.cjs');
 
-function fixture(fetchJSON, now) {
-  const handler = createScoreboard({fetchJSON, now});
+const {memoryStore} = require('../lib/store.cjs');
+function fixture(fetchJSON, now, store = memoryStore()) {
+  const handler = createScoreboard({fetchJSON, now, store});
   return async (url, {method = 'GET'} = {}) => {
     let response;
     const headers = new Headers();
@@ -16,48 +17,52 @@ function fixture(fetchJSON, now) {
 }
 
 test('API returns scores, caches ordinary reads, and fresh requests bypass cache', async () => {
-  let calls = 0;
-  const request = fixture(async () => {calls++; return {data: [{team_number: '19-a', ccs_score: 20}]};});
+  let calls = 0, time = 100000;
+  const request = fixture(async () => {calls++; return {data: [{team_number: '19-a', ccs_score: 20}]};}, () => time);
   let response = await request('/api/scores');
   assert.equal(response.headers.get('cache-control'), 'no-store');
   const data = await response.json();
   assert.deepEqual(data.activeTeams, ['19-a']);
   assert.equal(data.data[0].ccs_score, 20);
   await request('/api/scores'); assert.equal(calls, 2);
+  await request('/api/scores?fresh=1'); assert.equal(calls, 2);
+  time += 5000;
   await request('/api/scores?fresh=1'); assert.equal(calls, 4);
 });
 
 test('cold function instances serve details without a local history file', async () => {
-  const calls = [];
+  const calls = [], store = memoryStore();
+  await fixture(async () => ({data:[{team_number:'19-a'}]}), Date.now, store)('/api/scores');
   const request = fixture(async address => {
     calls.push(address);
-    return address.includes('chart.php') ? {cols: [], rows: []} : {data: [{image: 'Windows', ccs_score: 50}]};
-  });
+    return address.includes('chart.php') ? {cols: [], rows: [{c:[]}]} : {data: [{image: 'Windows', ccs_score: 50}]};
+  }, Date.now, store);
   const response = await request('/api/team?team=19-a&fresh=1');
   assert.equal(response.status, 200);
   const body = await response.json();
-  assert.deepEqual(body.chart, {cols: [], rows: []});
+  assert.deepEqual(body.chart, {cols: [], rows: [{c:[]}]});
   assert.equal(body.images.data[0].ccs_score, 50);
   assert.equal(calls.length, 2);
   assert.equal((await request('/api/team')).status, 400);
   assert.equal((await request('/api/team?team=' + 'a'.repeat(41))).status, 400);
 });
 
-test('activity and optional image failures degrade gracefully; score failures return 502', async () => {
-  let broken = false;
+test('activity and optional image failures degrade gracefully; score failures preserve the last snapshot', async () => {
+  let broken = false, time = 100000;
   const request = fixture(async address => {
     if (broken || address.includes('recent=5') || address.includes('/image/')) throw Error('offline');
     return {data: [{team_number: '19-a', ccs_score: 20}]};
-  });
+  }, () => time);
   let response = await request('/api/scores?vulns=1&images=1&team=19-a&fresh=1');
   const body = await response.json();
   assert.equal(response.status, 200); assert.equal(body.activeTeams, null);
   assert.deepEqual(body.vulnTotals['19-a'], {found: null, remaining: null});
   assert.equal(body.imageScores['19-a'], null);
-  broken = true;
+  broken = true; time += 30000;
   response = await request('/api/scores?fresh=1');
-  assert.equal(response.status, 502);
-  assert.match((await response.json()).error, /Scoreboard unavailable/);
+  assert.equal(response.status, 200);
+  const saved = await response.json();
+  assert.equal(saved.stale,true); assert.equal(saved.fetchedAt,body.fetchedAt);
 });
 
 test('optional image requests cover only requested teams and preserve unknown totals', async () => {
@@ -91,12 +96,68 @@ test('API rejects writes, oversized batches, unknown routes and malformed upstre
 });
 test('team details preserve image stats when the history feed fails', async () => {
   const request = fixture(async address => {
+    if (address.includes('/api/team/')) return {data:[{team_number:'19-a'}]};
     if (address.includes('chart.php')) throw Error('unavailable');
     return {data: [{image: 'Windows', ccs_score: 0, play_time: '00:10:00'}]};
   });
+  await request('/api/scores');
   const response = await request('/api/team?team=19-a');
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), {
-    chart: null, images: {data: [{image: 'Windows', ccs_score: 0, play_time: '00:10:00'}]}
+    pending:false, chart: null, images: {data: [{image: 'Windows', ccs_score: 0, play_time: '00:10:00'}]}
   });
+});
+
+test('viewers share a refresh and cache-only reads never contact the source, even after round end', async () => {
+  let time = 100000, calls = 0, ended = false;
+  const store = memoryStore();
+  const viewer = () => fixture(async address => {
+    calls++;
+    if (ended) return {data:[]};
+    if (address.includes('/image/')) {
+      assert.match(address,/team=live/);
+      return address.includes('chart') ? {cols:[{}],rows:[{c:[{v:null}]}]} : {data:[{image:'Win',ccs_score:45}]};
+    }
+    return {data:address.includes('recent') ? [{team_number:'live'}] : [{team_number:'live'},{team_number:'idle'}]};
+  }, () => time, store);
+  const path='/api/scores?team=live&team=idle&images=1';
+  await viewer()(path+'&cached=1');
+  assert.equal(calls,0);
+  await Promise.all(Array.from({length:20},()=>viewer()(path)));
+  assert.equal(calls,3);
+  await viewer()('/api/team?team=idle&fresh=1');
+  await viewer()('/api/team?team=live');
+  assert.equal(calls,4);
+  time+=3600000; ended=true;
+  const preview=await (await viewer()(path+'&cached=1')).json();
+  assert.equal(calls,4);
+  assert.equal(preview.imageScores.live[0].ccs_score,45);
+  const last=await (await viewer()(path)).json();
+  assert.equal(last.stale,true);
+  assert.equal(last.activeTeams,null);
+  assert.equal(last.fetchedAt,100);
+  assert.deepEqual(last.data,preview.data);
+  const details=await (await viewer()('/api/team?team=live')).json();
+  assert.deepEqual(details.chart.rows,[{c:[{v:null}]}]);
+  assert.equal(calls,6);
+});
+
+test('inactive, frozen and unknown teams pause optional requests until activity resumes', async () => {
+  let time=100000, images=0, listed=true, play_time='00:01:00';
+  const request=fixture(async address=>{
+    if(address.includes('/image/')){ images++; return {data:[{image:'Win'}]}; }
+    if(address.includes('recent') && !listed)throw Error('offline');
+    return {data:[{team_number:'a',play_time}]};
+  },()=>time);
+  async function poll(){
+    time+=30000;
+    return (await request('/api/scores?team=a&images=1')).json();
+  }
+  for(let i=0;i<3;i++)await poll();
+  assert.deepEqual((await poll()).activeTeams,[]);
+  assert.equal(images,3);
+  listed=false; await poll();
+  assert.equal(images,3);
+  listed=true; play_time='00:03:00'; await poll();
+  assert.equal(images,4);
 });

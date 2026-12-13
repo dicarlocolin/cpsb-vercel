@@ -1,3 +1,4 @@
+import {setupExport} from './export.mjs';
 import {displayTimeZone, formatTimestamp, publicTimestamp, formatPublicTime} from './time.mjs';
 import {imageActivity, livePlayTime} from './activity.mjs';
 import {totalImageHistory} from './history.mjs';
@@ -17,7 +18,7 @@ let config=applyPreset(new URL(location.href),observationStorage,history);
 if(!config)try{config=JSON.parse(localStorage.getItem('cypat-config'))}catch{}config||={scoreVersion:1,name:'CyPat Scoreboard',teams:'19-0512\n19-1074\n19-0479',format:'HH:MM:SS',columns:['Pos','Overall','TeamID','TeamName','Score','CCSScore','TimeSeconds','PPM','Warnings'],formulas:'PPM = CCSScore / TimeMinutes'};
 config=migrateScoreConfig(config);
 try{localStorage.setItem('cypat-config',JSON.stringify(config))}catch{}
-config.refreshSeconds ||= 60;
+config.refreshSeconds=Math.max(30,config.refreshSeconds||30);
 config.localTimes ??= false;
 config.showImageScores ??= true;
 const soundStore=createSoundStore();
@@ -47,15 +48,14 @@ async function restoreSound(){
  }
 }
 updateSoundButton();$('configure').disabled=true;restoreSound().finally(()=>{$('configure').disabled=false});
-let refreshTimer, fetchInFlight=false, lastFetchDuration=0, nextFetchTarget=0;
+let refreshTimer, retrying=false, fetchInFlight=false, nextFetchTarget=0;
 function scheduleRefresh(){
  clearTimeout(refreshTimer);
- const interval=config.refreshSeconds*1000;
- if(!nextFetchTarget)nextFetchTarget=Date.now()+interval;
- const lead=Math.min(lastFetchDuration,interval*0.8);
- refreshTimer=setTimeout(load,Math.max(250,nextFetchTarget-lead-Date.now()));
+ if(!document.hidden&&!fetchInFlight)refreshTimer=setTimeout(load,Math.max(0,nextFetchTarget-Date.now()));
 }
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!fetchInFlight){if(Date.now()>=nextFetchTarget)load();else scheduleRefresh()}});
+document.addEventListener('visibilitychange',scheduleRefresh);
+window.addEventListener('pagehide',()=>clearTimeout(refreshTimer));
+window.addEventListener('pageshow',scheduleRefresh);
 let activeTeams=null,activeFetchedAt=0,detailView=null,vulnTotals={};
 let imageScores=new Map();
 const detailCache=new Map();
@@ -160,47 +160,76 @@ function render(){
  }
  if(!rs.length)$('status').textContent='Configure the team IDs you want to follow.';
 }
-async function load(){
- if(fetchInFlight)return;
+async function load(manual=false){
+ if(fetchInFlight||document.hidden)return;
  clearTimeout(refreshTimer);fetchInFlight=true;
- const started=performance.now(),target=nextFetchTarget;
- $('updated').textContent='Updating…';
+ const started=Date.now(),settings=config;
+ const button=$('updated');
+ button.disabled=true;
+ button.textContent='Updating…';
+ let pending=false, earliest=0;
  try{
-  const query=new URLSearchParams({fresh:'1',interval:config.refreshSeconds});
+  const query=new URLSearchParams();
+  if(manual)query.set('fresh','1');
   const includeImages=config.showImageScores;
   const includeVulns=config.columns.some(key=>key==='VulnsFound'||key==='VulnsRemaining')||/\b(?:VulnsFound|VulnsRemaining)\b/.test(config.formulas);
   if(includeImages)query.set('images','1');
   if(includeVulns)query.set('vulns','1');
   const teamIDs=new Set(config.teams.split('\n').map(line=>line.split(',')[0].trim()).filter(Boolean));
-  if(includeImages||includeVulns){
-   for(const id of teamIDs){
-    const active=imageActivity(id,activeTeams,activeFetchedAt)!==false;
-    if(active||(includeImages&&!imageScores.get(id)?.length)||(includeVulns&&!Object.hasOwn(vulnTotals,id)))query.append('team',id);
+  if(includeImages||includeVulns)for(const id of teamIDs)query.append('team',id);
+  async function read(params){
+   const response=await fetch('/api/scores?'+params,{cache:'no-store'});
+   const result=await response.json();
+   if(!response.ok)throw Error(result.error);
+   return result;
+  }
+  if(!lastFetch&&!manual&&!retrying){
+   const saved=await read('cached=1&'+query).catch(()=>null);
+   if(saved?.data&&settings===config)show(saved,true);
+  }
+  if(document.hidden||settings!==config)return;
+  const result=await read(query);
+  pending=result.pending;
+  earliest=Date.now()+(result.nextCheckMs||0);
+  if(settings===config&&result.data)show(result,false);
+  function show(j,preview){
+   scoreHighlights.observe(j.data);
+   totalScoreHighlights.observe(j.data.map(team=>({team_number:team.team_number,ccs_score:team.total})));
+   const reportedTeams=new Set(j.data.map(team=>String(team.team_number)));
+   imageScores=new Map([...imageScores].filter(([id])=>teamIDs.has(id)&&reportedTeams.has(id)));
+   for(const [id,images]of Object.entries(j.imageScores??{})){
+    if(Array.isArray(images))imageScores.set(id,images);
+   }
+   data=j.data;vulnTotals={...vulnTotals,...j.vulnTotals};lastFetch=j.fetchedAt*1000;activeTeams=j.activeTeams;activeFetchedAt=(j.activeFetchedAt||0)*1000;
+   observations.record(data,activeTeams,j.fetchedAt,[...teamIDs]);
+   if(scoreGains.observe(data,config.soundAlert?.teamId))soundPlayer.play(savedSound?.buffer);
+   $('status').textContent=preview?'Showing saved scores while checking for updates…':
+     j.stale?'No live scores available. Showing the last saved scoreboard.':
+     j.pending?'Refreshing saved scores…':'';
+   render();
+   if(preview)button.textContent=elapsedLabel();
+   if(selected&&!preview&&!document.hidden){
+    const row=rows().find(r=>r.TeamID===selected);
+    if(row)details(row,true,manual);
    }
   }
-  const r=await fetch('/api/scores?'+query,{cache:'no-store'});
-  const j=await r.json();if(!r.ok)throw Error(j.error);
-  scoreHighlights.observe(j.data);
-  totalScoreHighlights.observe(j.data.map(team=>({team_number:team.team_number,ccs_score:team.total})));
-  const reportedTeams=new Set(j.data.map(team=>String(team.team_number)));
-  imageScores=new Map([...imageScores].filter(([id])=>teamIDs.has(id)&&reportedTeams.has(id)));
-  for(const [id,images]of Object.entries(j.imageScores??{})){
-   if(Array.isArray(images))imageScores.set(id,images);
-  }
-  data=j.data;vulnTotals={...vulnTotals,...j.vulnTotals};lastFetch=j.fetchedAt*1000;activeTeams=observations.effectiveActivity(data,j.activeTeams,j.fetchedAt);activeFetchedAt=(j.activeFetchedAt||0)*1000;
-  observations.record(data,activeTeams,j.fetchedAt,[...teamIDs]);
-  if(scoreGains.observe(data,config.soundAlert?.teamId))soundPlayer.play(savedSound?.buffer);
-  $('status').textContent=data.length?'':'The public scoreboard returned no teams.';
-  render();if(selected){const row=rows().find(r=>r.TeamID===selected);if(row)details(row,true)}
- }catch(e){$('status').textContent=e.message+' Previous scores remain visible.';$('updated').textContent='Connection unavailable'}
- finally{
-  lastFetchDuration=performance.now()-started;fetchInFlight=false;
-  const interval=config.refreshSeconds*1000,now=Date.now();
-  nextFetchTarget=target?target+interval:now+interval;
-  while(nextFetchTarget<=now)nextFetchTarget+=interval;
+ }catch(e){
+  $('status').textContent=e.message+(lastFetch?' Previous scores remain visible.':'');
+  activeTeams=null;activeFetchedAt=0;render();
+ }finally{
+  retrying=pending;fetchInFlight=false;button.disabled=false;
+  button.textContent=lastFetch?elapsedLabel():pending?'Updating…':'Connection unavailable';
+  nextFetchTarget=settings!==config?0:pending?Date.now()+2000:Math.max(earliest,Date.now()+1000,started+config.refreshSeconds*1000);
   scheduleRefresh();
  }
 }
+function elapsedLabel(){
+ const seconds=Math.max(0,Math.floor((Date.now()-lastFetch)/1000));
+ if(seconds<60)return seconds+' seconds ago';
+ if(seconds<3600)return Math.floor(seconds/60)+' min ago';
+ return new Date(lastFetch).toLocaleString();
+}
+$('updated').onclick=()=>load(true);
 const graphTooltip=el('div',null,'graph-tooltip');
 let dismissGraphHover=null;
 graphTooltip.id='graph-tooltip';graphTooltip.setAttribute('role','tooltip');graphTooltip.hidden=true;graphTooltip.setAttribute('aria-hidden','true');graphTooltip.append(el('strong'),el('span'),el('span'));document.body.append(graphTooltip);
@@ -322,7 +351,7 @@ function openDetailView(id){
  $('stats').append(el('h3','Team statistics'),list,el('p','Activity follows the public Active Teams list (reports within the last 5 minutes). Three refreshes without play time changing mark a team inactive. The clock between refreshes is estimated.','muted'),images);
  return {id,zone,notice,body,list,stats:new Map(),images,imageNodes:new Map(),imageChart:chart(imageContainer,'Per-image score · public history'),sumChart:chart(sumContainer,'Total score · public image history',{crosshair:true}),totalChart:chart(totalContainer,'Total score · observed while polling',{crosshair:true})};
 }
-async function details(r,refresh=false){
+async function details(r,refresh=false,manual=false){
  r=rows().find(row=>row.TeamID===r.TeamID)||r;
  const changed=selected!==r.TeamID;selected=r.TeamID;
  if(changed)render();setDetailsVisible(true);
@@ -343,8 +372,8 @@ async function details(r,refresh=false){
  if(tableImages?.length&&!view.imageNodes.size)renderImageStats(view,tableImages,new Map());
  try{
   const cached=detailCache.get(r.TeamID);let j=cached?.data;
-  if(!refresh||r.ImageActivity!==false||!j||cached.activity!==false){
-   const response=await fetch('/api/team?team='+encodeURIComponent(r.TeamID)+'&interval='+config.refreshSeconds+'&fresh=1',{cache:'no-store'});
+  if(!refresh||r.ImageActivity===true||!j||cached.activity===true){
+   const response=await fetch('/api/team?team='+encodeURIComponent(r.TeamID)+(manual?'&fresh=1':''),{cache:'no-store'});
    j=await response.json();
    if(token!==request)return;if(!response.ok)throw Error(j.error);
    detailCache.set(r.TeamID,{data:j,activity:r.ImageActivity});
@@ -474,7 +503,7 @@ $('form').onsubmit=async e=>{
   const columns=[...$('columns').querySelectorAll('input:checked')].map(x=>x.value).concat(fs.map(x=>x[0]));
   if(!columns.length)throw Error('Select at least one team column');
   const interval=Number($('refreshinterval').value);
-  if(!Number.isInteger(interval)||interval<15||interval>3600)throw Error('Refresh interval must be 15–3600 seconds');
+  if(!Number.isInteger(interval)||interval<30||interval>3600)throw Error('Refresh interval must be 30–3600 seconds');
   if(soundLoading)throw Error('Wait for the sound to finish loading.');
   const teamId=$('soundteam').value;
   if(teamId&&!teamIDs.includes(teamId))throw Error('Choose a sound team from your followed teams.');
@@ -511,5 +540,7 @@ $('form').onsubmit=async e=>{
 };
 $('close').onclick=()=>{hideGraphTooltip();selected=null;request++;setDetailsVisible(false);render()};
 $('date').textContent=new Date().toLocaleDateString();
-setInterval(()=>{if(lastFetch&&!fetchInFlight)$('updated').textContent=Math.max(0,Math.floor((Date.now()-lastFetch)/1000))+' seconds ago'},1000);
+setInterval(()=>{if(lastFetch&&!fetchInFlight)$('updated').textContent=elapsedLabel()},1000);
 render();load();
+
+setupExport(hideGraphTooltip);
