@@ -10,5 +10,8 @@
     "start": "node scripts/dev.cjs",
     "dev": "node scripts/dev.cjs",
     "test": "node --test test/*.test.cjs"
+  },
+  "dependencies": {
+    "@vercel/speed-insights": "^2.1.1"
   }
 }
