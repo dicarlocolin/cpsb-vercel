@@ -198,3 +198,43 @@ test('optional columns reuse standings without returning or refreshing the whole
   assert.equal(result.imageScores['19-3340'][0].image,'Windows');
   assert.equal(result.vulnTotals['19-3340'].found,7);
 });
+
+test('missing image columns load once for finished teams even when activity is unavailable', async()=>{
+  for(const recent of [[],null]){
+    let time=100000, calls=0;
+    const store={...memoryStore(),local:false};
+    const images=[{image:'Windows',ccs_score:0,found:2,remaining:1},{image:'Ubuntu',ccs_score:45,found:3,remaining:0}];
+    const viewer=()=>fixture(async url=>{
+      if(url.includes('recent'))return {data:recent};
+      if(url.includes('/image/')){calls++;return {data:images};}
+      return {data:[{team_number:'done',images:2,ccs_score:45}]};
+    },()=>time,store);
+    const path='/api/scores?team=done&images=1&vulns=1';
+    await viewer()('/api/scores');
+    await viewer()(path+'&cached=1');
+    assert.equal(calls,0);
+    const first=await (await viewer()(path+(recent?'&extras=1':''))).json();
+    assert.deepEqual(first.imageScores.done,images);
+    assert.deepEqual(first.vulnTotals.done,{found:5,remaining:1});
+    time+=60000;
+    assert.deepEqual((await (await viewer()(path)).json()).imageScores.done,images);
+    assert.equal(calls,1);
+  }
+});
+
+test('failed image fills back off for idle teams and allow manual retry', async()=>{
+  let time=100000, calls=0;
+  const request=fixture(async url=>{
+    if(url.includes('recent'))return {data:[]};
+    if(url.includes('/image/'))return {data:++calls===1?[]:[{image:'Win',ccs_score:0}]};
+    return {data:[{team_number:'done',ccs_score:0}]};
+  },()=>time);
+  const path='/api/scores?images=1&team=done';
+  await request(path);
+  time+=30000;
+  await request(path);
+  assert.equal(calls,1);
+  const result=await (await request(path+'&fresh=1')).json();
+  assert.equal(result.imageScores.done[0].ccs_score,0);
+  assert.equal(calls,2);
+});
