@@ -13,7 +13,7 @@ import {createSoundStore} from './sound-storage.mjs';
 const scoreHighlights=createScoreHighlights(), totalScoreHighlights=createScoreHighlights();
 let observationStorage;try{observationStorage=localStorage}catch{}
 const observations=createObservations(observationStorage);
-const $=id=>document.getElementById(id), fields={Pos:'Pos.',Overall:'Overall',TeamID:'Team ID',TeamName:'Team Name',Score:'Score',CCSScore:'CCS Score',NetAcadPT:'Cisco PT',NetAcadQuiz:'Cisco Quiz',TimeSeconds:'Time',Active:'Active',Images:'Images',VulnsFound:'Found',VulnsRemaining:'Remain',Location:'Location',Division:'Division',Tier:'Tier',Warnings:'Warnings'};
+const $=id=>document.getElementById(id), fields={Pos:'Pos.',Overall:'Overall',StateRank:'State #',TierRank:'Tier #',DivisionRank:'Division #',StatePercentile:'State %',TierPercentile:'Tier %',DivisionPercentile:'Division %',TeamID:'Team ID',TeamName:'Team Name',Score:'Score',CCSScore:'CCS Score',NetAcadPT:'Cisco PT',NetAcadQuiz:'Cisco Quiz',TimeSeconds:'Time',Active:'Active',Images:'Images',VulnsFound:'Found',VulnsRemaining:'Remain',Location:'Location',Division:'Division',Tier:'Tier',Warnings:'Warnings'};
 let config=applyPreset(new URL(location.href),observationStorage,history);
 if(!config)try{config=JSON.parse(localStorage.getItem('cypat-config'))}catch{}config||={scoreVersion:1,name:'CyPat Scoreboard',teams:'19-0512\n19-1074\n19-0479',format:'HH:MM:SS',columns:['Pos','Overall','TeamID','TeamName','Score','CCSScore','TimeSeconds','PPM','Warnings'],formulas:'PPM = CCSScore / TimeMinutes'};
 config=migrateScoreConfig(config);
@@ -100,7 +100,47 @@ function evaluate(source,values){const tokens=source.match(/[A-Za-z_][A-Za-z_0-9
 function formulas(text){return text.split('\n').filter(x=>x.trim()).map(line=>{const m=line.match(/^\s*([A-Za-z_][A-Za-z_0-9]*)\s*=\s*(.+)$/);if(!m)throw Error('Use Name = expression');if(Object.hasOwn(fields,m[1]))throw Error('Choose a different column name');return [m[1],m[2]]})}
 function seconds(t){return String(t||'').split(':').reduce((a,b)=>a*60+Number(b),0)}
 function time(s){if(!Number.isFinite(s))return '—';if(config.format==='minutes')return (s/60).toFixed(2);if(config.format==='hours')return(s/3600).toFixed(2);let h=Math.floor(s/3600),m=Math.floor(s%3600/60),v=Math.floor(s%60);return [h,m,...(config.format==='HH:MM:SS'?[v]:[])].map(n=>String(n).padStart(2,'0')).join(':')}
-function rows(){const teams=config.teams.split('\n').filter(x=>x.trim()).map(x=>{let [id,...alias]=x.split(',');return [id.trim(),alias.join(',').trim()]});const ranked=teams.map(([id])=>id).filter(id=>data.some(r=>String(r.team_number)===id)).sort((a,b)=>data.findIndex(r=>String(r.team_number)===a)-data.findIndex(r=>String(r.team_number)===b));return teams.map(([id,alias],i)=>{let d=data.find(r=>String(r.team_number)===id);const s=d?livePlayTime(seconds(d.play_time),id,lastFetch,activeTeams,activeFetchedAt):NaN;let r={Pos:d?ranked.indexOf(id)+1:null,Overall:d?data.indexOf(d)+1:null,TeamID:id,TeamName:alias||d?.team_name||id,...teamScores(d),TimeSeconds:s,TimeMinutes:s/60,TimeHours:s/3600,Images:d?.images,VulnsFound:d?vulnTotals[id]?.found??NaN:NaN,VulnsRemaining:d?vulnTotals[id]?.remaining??NaN:NaN,ImageActivity:imageActivity(id,activeTeams,activeFetchedAt),Location:d?.location,Division:d?.division,Tier:d?.tier,Warnings:d?.code||'—',missing:!d};r.Active=activityLabel(r.ImageActivity);for(const [name,f]of formulas(config.formulas)){try{r[name]=evaluate(f,r)}catch{r[name]=NaN}}return r})}
+const rankGroups = {State:'location', Tier:'tier', Division:'division'};
+let standingsSource, standingsById;
+function standings(board) {
+ // Each refresh replaces the board. Keep its original Overall order across table sorts.
+ if (board === standingsSource) return standingsById;
+ const byId = new Map();
+ board.forEach((team,index) => byId.set(String(team.team_number), {team, Overall:index+1}));
+ for (const [group,field] of Object.entries(rankGroups)) {
+  const counts = new Map();
+  for (const entry of byId.values()) {
+   const key = String(entry.team[field] ?? '').trim().toLowerCase();
+   if (!key) continue;
+   const rank = (counts.get(key) ?? 0) + 1;
+   counts.set(key,rank);
+   entry[group+'Rank'] = rank;
+  }
+  for (const entry of byId.values()) {
+   const rank = entry[group+'Rank'];
+   if (!rank) continue;
+   const size = counts.get(String(entry.team[field]).trim().toLowerCase());
+   entry[group+'Percentile'] = size === 1 ? 100 : 100 * (size-rank) / (size-1);
+  }
+ }
+ standingsSource = board;
+ standingsById = byId;
+ return byId;
+}
+function rows(){
+ const teams=config.teams.split('\n').filter(x=>x.trim()).map(x=>{let [id,...alias]=x.split(',');return [id.trim(),alias.join(',').trim()]});
+ const board=standings(data);
+ const ranked=teams.map(([id])=>id).filter(id=>board.has(id)).sort((a,b)=>board.get(a).Overall-board.get(b).Overall);
+ return teams.map(([id,alias])=>{
+  const entry=board.get(id), d=entry?.team;
+  const s=d?livePlayTime(seconds(d.play_time),id,lastFetch,activeTeams,activeFetchedAt):NaN;
+  let r={Pos:d?ranked.indexOf(id)+1:null,Overall:entry?.Overall??null,TeamID:id,TeamName:alias||d?.team_name||id,...teamScores(d),TimeSeconds:s,TimeMinutes:s/60,TimeHours:s/3600,Images:d?.images,VulnsFound:d?vulnTotals[id]?.found??NaN:NaN,VulnsRemaining:d?vulnTotals[id]?.remaining??NaN:NaN,ImageActivity:imageActivity(id,activeTeams,activeFetchedAt),Location:d?.location,Division:d?.division,Tier:d?.tier,Warnings:d?.code||'—',missing:!d};
+  for(const group of Object.keys(rankGroups)){
+   r[group+'Rank']=entry?.[group+'Rank']??NaN;
+   r[group+'Percentile']=entry?.[group+'Percentile']??NaN;
+  }
+  r.Active=activityLabel(r.ImageActivity);
+  for(const [name,f]of formulas(config.formulas)){try{r[name]=evaluate(f,r)}catch{r[name]=NaN}}return r})}
 function render(){
  $('title').textContent=config.name;
  const rs=rows();
@@ -115,7 +155,7 @@ function render(){
    .sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
   const ccsIndex=config.columns.indexOf('CCSScore'),scoreIndex=config.columns.indexOf('Score');
   const index=ccsIndex>=0?ccsIndex+1:scoreIndex>=0?scoreIndex+1:columns.length;
-  columns.splice(index,0,...names.map(name=>({key:'image:'+name,label:name,value:row=>scoresByTeam.get(row.TeamID)?.get(name)})));
+  columns.splice(index,0,...names.map(name=>({key:'image:'+name,label:name.split(/_cp/i,1)[0]||name,value:row=>scoresByTeam.get(row.TeamID)?.get(name)})));
  }
  const sortColumn=columns.find(column=>column.key===sort);
  if(!sortColumn&&sort.startsWith('image:')){sort='Pos';direction=1}
@@ -132,6 +172,7 @@ function render(){
   th.scope='col';
   th.setAttribute('aria-sort',sort===key?(direction<0?'descending':'ascending'):'none');
   const b=el('button',label);
+  if(key.startsWith('image:'))b.title=key.slice(6);
   if(sort===key){
    const im=el('img');im.src='assets/chevron.svg';im.alt=direction<0?'Descending':'Ascending';
    if(direction>0)im.style.transform='rotate(180deg)';b.append(im);
@@ -146,6 +187,7 @@ function render(){
   for(const {key,value}of columns){
    let v=value(r);
    if(key==='TimeSeconds')v=time(v);
+   else if(key.endsWith('Percentile')&&Object.hasOwn(fields,key)&&Number.isFinite(v))v=v.toFixed(2)+'%';
    else if(typeof v==='number')v=Number.isFinite(v)?(Number.isInteger(v)?v:v.toFixed(2)):'—';
    const cell=el('td',v??'—',key==='TeamName'?'name':'');cell.dataset.field=key;
    if(key==='Score'||key==='CCSScore'){
@@ -521,6 +563,7 @@ $('form').onsubmit=async e=>{
   if(teamIDs.length>50||teamIDs.some(id=>id.length>40))throw Error('Follow up to 50 teams, with IDs no longer than 40 characters');
   const fs=formulas($('formulas').value);
   let vals={Score:1,CCSScore:1,NetAcadPT:1,NetAcadQuiz:1,TimeMinutes:1,TimeHours:1,TimeSeconds:1,Images:1,VulnsFound:1,VulnsRemaining:1,Overall:1};
+  for(const group of Object.keys(rankGroups)){vals[group+'Rank']=1;vals[group+'Percentile']=1}
   for(const [k,v]of fs){if(Object.hasOwn(vals,k))throw Error('Duplicate field: '+k);vals[k]=evaluate(v,vals)}
   const columns=[...$('columns').querySelectorAll('input:checked')].map(x=>x.value).concat(fs.map(x=>x[0]));
   if(!columns.length)throw Error('Select at least one team column');
