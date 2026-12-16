@@ -79,7 +79,7 @@ async function harness(imageScores = new Map()) {
   const api = vm.runInNewContext(`const fields=${fields};\n` +
     source.slice(source.indexOf('function evaluate('), source.indexOf('async function load(')) +
     ';({rows,render,formulas})', context);
-  return {api, elements, config};
+  return {api, elements, config, context};
 }
 
 test('scoreboard rows expose each score to formulas and reserve the new column names', async () => {
@@ -134,4 +134,52 @@ test('individual CCS columns match image names across teams, sort numerically an
   config.showImageScores = false;
   api.render();
   assert.deepEqual(headings().map(button => button.textContent).slice(2, 5), ['CCS Score', 'Cisco PT', 'Cisco Quiz']);
+});
+
+test('group ranks include unfollowed teams, sort numerically and refresh with standings', async () => {
+  const {api, elements, config, context} = await harness();
+  config.columns = ['StateRank','TierRank','DivisionRank','StatePercentile','TierPercentile','DivisionPercentile'];
+  context.data = [
+    {team_number:'other', location:'TX', tier:'Gold', division:'Open'},
+    {team_number:'19-a', location:'tx ', tier:'Silver', division:'Open'},
+    {team_number:'19-b', location:'CA', tier:'Gold', division:'Open'},
+    {team_number:'other2', location:'TX', tier:'Gold', division:'Open'}
+  ];
+  api.render();
+  const cells = index => elements.rows.children[index].children.map(cell => cell.textContent);
+  assert.deepEqual(elements.head.children[0].children.map(th => th.children[0].textContent),
+    ['State #','Tier #','Division #','State %','Tier %','Division %']);
+  assert.deepEqual(cells(0), [2,1,2,'50%','0%','33.33%']);
+  assert.deepEqual(cells(1), [1,2,3,'0%','50%','66.67%']);
+  assert.deepEqual(cells(2), Array(6).fill('—'));
+  elements.head.children[0].children[5].children[0].onclick();
+  assert.deepEqual(elements.rows.children.map(row => row.dataset.teamId), ['19-a','19-b','missing']);
+  elements.head.children[0].children[5].children[0].onclick();
+  assert.deepEqual(elements.rows.children.map(row => row.dataset.teamId), ['19-b','19-a','missing']);
+  context.data = [{team_number:'19-a', location:'TX', tier:'  '}, {team_number:'19-b', location:'TX'}];
+  api.render();
+  assert.deepEqual(cells(0), [1,'—','—','0%','—','—']);
+  assert.equal(cells(1)[3], '100%');
+});
+
+test('fourth of 26 teams shows 12% across all groups and uses 12 in formulas', async () => {
+  const {api, elements, config, context} = await harness();
+  context.data = Array.from({length:26}, (_,i) => ({
+    team_number:i === 3 ? '19-a' : 'other-' + i, location:'TX', tier:'Gold', division:'Open'
+  }));
+  config.columns = ['StatePercentile','TierPercentile','DivisionPercentile','Ahead'];
+  config.formulas = 'Ahead = StatePercentile';
+  api.render();
+  assert.deepEqual(elements.rows.children[0].children.map(cell => cell.textContent), ['12%','12%','12%',12]);
+});
+
+test('image headers cut at _cp across seasons while preserving each full score key', async () => {
+  const {api, elements} = await harness(new Map([
+    ['19-a', [{image:'Debian12_cp19_state_pgsms',ccs_score:75},{image:'Win_Server_CP20_round',ccs_score:0}]]
+  ]));
+  api.render();
+  const headers = elements.head.children[0].children.slice(3,5).map(th => th.children[0]);
+  assert.deepEqual(headers.map(button => button.textContent), ['Debian12','Win_Server']);
+  assert.equal(headers[0].title, 'Debian12_cp19_state_pgsms');
+  assert.deepEqual(elements.rows.children[0].children.slice(3,5).map(cell => cell.textContent), [75,0]);
 });

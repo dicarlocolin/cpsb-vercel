@@ -22,8 +22,9 @@ export function applyPreset(url, storage, history) {
     format: 'HH:MM:SS',
     localTimes: true,
     refreshSeconds: 30,
-    columns: ['Pos', 'Overall', 'TeamID', 'TeamName', 'Score', 'CCSScore', 'NetAcadPT', 'NetAcadQuiz', 'TimeSeconds', 'Active', 'VulnsFound', 'VulnsRemaining', 'Warnings', 'PPM', 'PPH'],
-    formulas: 'PPM = CCSScore / TimeMinutes\nPPH = CCSScore / TimeHours'
+    showImageScores: true,
+    columns: ['Pos', 'Overall', 'TierPercentile', 'TeamName', 'Score', 'CCSScore', 'NetAcadPT', 'NetAcadQuiz', 'TimeSeconds', 'Active', 'Warnings', 'PPM', 'VPH'],
+    formulas: 'PPM = CCSScore / TimeMinutes\nVPH = VulnsFound / TimeHours'
   };
   try { storage?.setItem('cypat-config', JSON.stringify(config)); } catch {}
   url.searchParams.delete('preset');
