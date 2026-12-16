@@ -148,16 +148,29 @@ test('group ranks include unfollowed teams, sort numerically and refresh with st
   api.render();
   const cells = index => elements.rows.children[index].children.map(cell => cell.textContent);
   assert.deepEqual(elements.head.children[0].children.map(th => th.children[0].textContent),
-    ['State #','Tier #','Division #','State %','Tier %','Division %']);
-  assert.deepEqual(cells(0), [2,1,2,'50.00%','100.00%','66.67%']);
-  assert.deepEqual(cells(1), [1,2,3,'100.00%','50.00%','33.33%']);
+    ['State #','Tier #','Division #','State Top %','Tier Top %','Division Top %']);
+  assert.deepEqual(cells(0), [2,1,2,'50.00%','0.00%','33.33%']);
+  assert.deepEqual(cells(1), [1,2,3,'0.00%','50.00%','66.67%']);
   assert.deepEqual(cells(2), Array(6).fill('—'));
+  elements.head.children[0].children[5].children[0].onclick();
+  assert.deepEqual(elements.rows.children.map(row => row.dataset.teamId), ['19-a','19-b','missing']);
   elements.head.children[0].children[5].children[0].onclick();
   assert.deepEqual(elements.rows.children.map(row => row.dataset.teamId), ['19-b','19-a','missing']);
   context.data = [{team_number:'19-a', location:'TX', tier:'  '}, {team_number:'19-b', location:'TX'}];
   api.render();
-  assert.deepEqual(cells(0), [1,'—','—','100.00%','—','—']);
-  assert.equal(cells(1)[3], '0.00%');
+  assert.deepEqual(cells(0), [1,'—','—','0.00%','—','—']);
+  assert.equal(cells(1)[3], '100.00%');
+});
+
+test('fourth of 26 teams shows top 12% in the table and in formulas', async () => {
+  const {api, elements, config, context} = await harness();
+  context.data = Array.from({length:26}, (_,i) => ({
+    team_number:i === 3 ? '19-a' : 'other-' + i, location:'TX'
+  }));
+  config.columns = ['StatePercentile','Ahead'];
+  config.formulas = 'Ahead = StatePercentile';
+  api.render();
+  assert.deepEqual(elements.rows.children[0].children.map(cell => cell.textContent), ['12.00%',12]);
 });
 
 test('image headers cut at _cp across seasons while preserving each full score key', async () => {

@@ -13,7 +13,7 @@ import {createSoundStore} from './sound-storage.mjs';
 const scoreHighlights=createScoreHighlights(), totalScoreHighlights=createScoreHighlights();
 let observationStorage;try{observationStorage=localStorage}catch{}
 const observations=createObservations(observationStorage);
-const $=id=>document.getElementById(id), fields={Pos:'Pos.',Overall:'Overall',StateRank:'State #',TierRank:'Tier #',DivisionRank:'Division #',StatePercentile:'State %',TierPercentile:'Tier %',DivisionPercentile:'Division %',TeamID:'Team ID',TeamName:'Team Name',Score:'Score',CCSScore:'CCS Score',NetAcadPT:'Cisco PT',NetAcadQuiz:'Cisco Quiz',TimeSeconds:'Time',Active:'Active',Images:'Images',VulnsFound:'Found',VulnsRemaining:'Remain',Location:'Location',Division:'Division',Tier:'Tier',Warnings:'Warnings'};
+const $=id=>document.getElementById(id), fields={Pos:'Pos.',Overall:'Overall',StateRank:'State #',TierRank:'Tier #',DivisionRank:'Division #',StatePercentile:'State Top %',TierPercentile:'Tier Top %',DivisionPercentile:'Division Top %',TeamID:'Team ID',TeamName:'Team Name',Score:'Score',CCSScore:'CCS Score',NetAcadPT:'Cisco PT',NetAcadQuiz:'Cisco Quiz',TimeSeconds:'Time',Active:'Active',Images:'Images',VulnsFound:'Found',VulnsRemaining:'Remain',Location:'Location',Division:'Division',Tier:'Tier',Warnings:'Warnings'};
 let config=applyPreset(new URL(location.href),observationStorage,history);
 if(!config)try{config=JSON.parse(localStorage.getItem('cypat-config'))}catch{}config||={scoreVersion:1,name:'CyPat Scoreboard',teams:'19-0512\n19-1074\n19-0479',format:'HH:MM:SS',columns:['Pos','Overall','TeamID','TeamName','Score','CCSScore','TimeSeconds','PPM','Warnings'],formulas:'PPM = CCSScore / TimeMinutes'};
 config=migrateScoreConfig(config);
@@ -120,7 +120,7 @@ function standings(board) {
    const rank = entry[group+'Rank'];
    if (!rank) continue;
    const size = counts.get(String(entry.team[field]).trim().toLowerCase());
-   entry[group+'Percentile'] = size === 1 ? 100 : 100 * (size-rank) / (size-1);
+   entry[group+'Percentile'] = size === 1 ? 0 : 100 * (rank-1) / (size-1);
   }
  }
  standingsSource = board;
