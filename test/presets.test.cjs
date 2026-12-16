@@ -25,8 +25,9 @@ test('LASA preset replaces saved settings with all requested teams, columns and 
   assert.equal(config.format, 'HH:MM:SS');
   assert.equal(config.localTimes, true);
   assert.equal(config.refreshSeconds, 30);
-  assert.deepEqual(config.columns, ['Pos', 'Overall', 'TeamID', 'TeamName', 'Score', 'CCSScore', 'NetAcadPT', 'NetAcadQuiz', 'TimeSeconds', 'Active', 'VulnsFound', 'VulnsRemaining', 'Warnings', 'PPM', 'PPH']);
-  assert.equal(config.formulas, 'PPM = CCSScore / TimeMinutes\nPPH = CCSScore / TimeHours');
+  assert.equal(config.showImageScores, true);
+  assert.deepEqual(config.columns, ['Pos', 'Overall', 'TierPercentile', 'TeamName', 'Score', 'CCSScore', 'NetAcadPT', 'NetAcadQuiz', 'TimeSeconds', 'Active', 'Warnings', 'PPM', 'VPH']);
+  assert.equal(config.formulas, 'PPM = CCSScore / TimeMinutes\nVPH = VulnsFound / TimeHours');
   assert.equal(history.address, '/');
   assert.deepEqual(history.replacedState, history.state);
 });

@@ -63,7 +63,6 @@ test('show saved rows before the live reply, pause hidden tabs and distinguish m
 test('LASA standings and refresh control are usable before slow image requests finish',async()=>{
   const {applyPreset}=await import('../public/presets.mjs');
   const config=applyPreset(new URL('https://example.org/?preset=lasa'),null,{replaceState(){}});
-  config.showImageScores=true;
   const nodes={updated:{},status:{}}, requests=[], tracker={observe:()=>false};
   const listener={addEventListener(){}};
   let complete;
@@ -93,6 +92,8 @@ test('LASA standings and refresh control are usable before slow image requests f
   assert.equal(requests[0].has('team'),false);
   assert.equal(requests[1].has('team'),false);
   assert.equal(requests[2].getAll('team').length,14);
+  assert.equal(requests[2].get('images'),'1');
+  assert.equal(requests[2].get('vulns'),'1');
   assert.equal(context.imageScores.size,0);
   complete();
   await new Promise(resolve=>setImmediate(resolve));

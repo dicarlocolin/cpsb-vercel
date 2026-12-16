@@ -7,7 +7,7 @@ import {createScoreHighlights} from './score-highlights.mjs';
 import {teamScores, migrateScoreConfig, numericScore} from './scores.mjs';
 import {imagePlaySeconds, imageReportSpans} from './images.mjs';
 import {createObservations} from './observations.mjs';
-import {applyPreset} from './presets.mjs';
+import {applyPreset} from './presets.mjs?v=lasa-vph';
 import {readWav, createScoreGainTracker, createSoundPlayer} from './sounds.mjs';
 import {createSoundStore} from './sound-storage.mjs';
 const scoreHighlights=createScoreHighlights(), totalScoreHighlights=createScoreHighlights();
